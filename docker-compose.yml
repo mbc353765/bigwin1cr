@@ -1,0 +1,78 @@
+# ---------------------------------------------------------------------------
+# AGSoft Play — production compose stack
+#
+#   Default (app only, bound to localhost:3000):
+#     docker compose up -d --build
+#
+#   With Caddy for automatic HTTPS (needs DOMAIN + ADMIN_EMAIL in .env, ports 80/443 open):
+#     docker compose --profile https up -d --build
+#
+#   Logs:    docker compose logs -f app
+#   Stop:    docker compose down                (keeps the data volume)
+#   Update:  ./deploy/update.sh --mode docker   (or: git pull && docker compose up -d --build)
+# ---------------------------------------------------------------------------
+name: agsoft-app
+
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: agsoft-app:latest
+    container_name: agsoft-app
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      # Behind Caddy/nginx the client IP and https scheme arrive via X-Forwarded-*.
+      TRUST_PROXY: "true"
+      TZ: Asia/Dhaka
+    volumes:
+      - agsoft_data:/app/data
+    # Bound to loopback only: the reverse proxy (Caddy/nginx) is the public entry point.
+    ports:
+      - "127.0.0.1:3000:3000"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:3000/api/health || exit 1"]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # Optional automatic-HTTPS reverse proxy. Enable with: --profile https
+  caddy:
+    image: caddy:2-alpine
+    container_name: agsoft-caddy
+    restart: unless-stopped
+    profiles: ["https"]
+    depends_on:
+      app:
+        condition: service_healthy
+    environment:
+      DOMAIN: ${DOMAIN:?Set DOMAIN in .env (e.g. DOMAIN=play.example.com) before using the https profile}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@example.com}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./nginx/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  agsoft_data:
+  caddy_data:
+  caddy_config:

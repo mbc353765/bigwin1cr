@@ -1,0 +1,43 @@
+[Unit]
+Description=AGSoft Play — Agsoft Games player lobby + admin panel
+Documentation=file:///opt/agsoft-app/DEPLOY.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# Dedicated unprivileged system user created by deploy/setup.sh
+User=agsoft
+Group=agsoft
+WorkingDirectory=/opt/agsoft-app
+# All configuration (PORT, DEMO_MODE, ADMIN_PASSWORD, AGSOFT_* credentials, TRUST_PROXY…) lives here.
+EnvironmentFile=/opt/agsoft-app/.env
+# The app has zero npm dependencies: plain `node server/index.js` is all that is needed.
+ExecStart=/usr/bin/node server/index.js
+Restart=always
+RestartSec=3
+TimeoutStopSec=15
+KillSignal=SIGTERM
+
+# Logs go to journald:  journalctl -u agsoft -f
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=agsoft
+
+# --- hardening (the app only writes to its own data/ directory) -----------
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+ReadWritePaths=/opt/agsoft-app/data
+# If you later enable a port < 1024 directly in the app (not recommended), drop the line below.
+CapabilityBoundingSet=
+AmbientCapabilities=
+
+[Install]
+WantedBy=multi-user.target

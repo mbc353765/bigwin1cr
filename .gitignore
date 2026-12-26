@@ -1,0 +1,9 @@
+node_modules/
+.env
+data/*.json
+data/*.tmp
+work/
+files/
+*.log
+.DS_Store
+backups/

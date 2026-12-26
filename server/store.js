@@ -1,0 +1,204 @@
+/**
+ * Local JSON persistence for admin/demo state (agsoft-app/data/store.json).
+ * Actions such as approving a withdrawal, blocking a player or toggling a game are written
+ * synchronously so they survive a restart.
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { APP_ROOT, envBool, envNum } from './env.js';
+import { buildSeed, buildGames, POPULAR_DEFAULT } from './seed.js';
+import * as agsoft from '../provider/agsoft.js';
+
+const DATA_DIR = path.join(APP_ROOT, 'data');
+const STORE_FILE = path.join(DATA_DIR, 'store.json');
+const SESSION_TTL_MS = 7 * 24 * 3600 * 1000;
+
+let state = null;
+
+function ensureDir() {
+  if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
+}
+
+function writeStore(obj) {
+  ensureDir();
+  const json = JSON.stringify(obj, null, 2);
+  const tmp = STORE_FILE + '.tmp';
+  fs.writeFileSync(tmp, json, 'utf8');
+  try {
+    fs.renameSync(tmp, STORE_FILE);
+  } catch {
+    // Some network mounts do not support rename-over-existing; fall back to a direct write.
+    fs.writeFileSync(STORE_FILE, json, 'utf8');
+    try { fs.unlinkSync(tmp); } catch { /* ignore */ }
+  }
+}
+
+function normalize(s) {
+  s.meta ||= { version: 1, seededAt: new Date().toISOString(), demo: true };
+  s.settings ||= {};
+  s.settings.node ||= envBool('AGSOFT_NODE_FROM_ENV', false) ? 'asia' : agsoft.getConfig().node;
+  if (!agsoft.NODES[s.settings.node]) s.settings.node = 'asia';
+  if (s.settings.feeRate === undefined) s.settings.feeRate = envNum('AGSOFT_FEE_RATE', 6);
+  if (!s.settings.walletMode) s.settings.walletMode = agsoft.getConfig().walletMode;
+  if (!s.settings.currency) s.settings.currency = 'BDT';
+  if (!s.settings.operatorPassword) s.settings.operatorPassword = 'operator123';
+  if (s.settings.maintenance === undefined) s.settings.maintenance = false;
+  for (const k of ['players', 'games', 'transactions', 'bets', 'promotions', 'promoClaims', 'sessions', 'audit', 'announcements']) {
+    if (!Array.isArray(s[k])) s[k] = [];
+  }
+  // Per-player limits, notes and tags (added later; defaults keep older stores working).
+  for (const p of s.players) {
+    if (!p.limits || typeof p.limits !== 'object') {
+      p.limits = { minDeposit: 100, maxDeposit: 500000, minWithdraw: 100, maxWithdraw: 50000, dailyWithdrawLimit: 100000 };
+    } else {
+      p.limits.minDeposit ??= 100;
+      p.limits.maxDeposit ??= 500000;
+      p.limits.minWithdraw ??= 100;
+      p.limits.maxWithdraw ??= s.settings.maxWithdraw ?? 50000;
+      p.limits.dailyWithdrawLimit ??= 100000;
+    }
+    if (!Array.isArray(p.notes)) p.notes = [];
+    if (!Array.isArray(p.tags)) p.tags = [];
+  }
+  // Default demo payment methods (Baji9-style deposit/withdraw pages read these).
+  const DEFAULT_METHODS = [
+    { id: 'bkash', name: 'bKash', nameBn: 'বিকাশ', icon: '📱', color: '#e2136e', accountType: 'Personal', accountNumber: '01712-345678', minAmount: 100, maxAmount: 50000, bonusPercent: 5, feePercent: 1.5, enabled: true, instructions: 'Send money to the demo bKash number, then submit the form. Demo only — no real money.' },
+    { id: 'nagad', name: 'Nagad', nameBn: 'নগদ', icon: '💳', color: '#f6921e', accountType: 'Personal', accountNumber: '01823-456789', minAmount: 100, maxAmount: 50000, bonusPercent: 4, feePercent: 1.5, enabled: true, instructions: 'Send money to the demo Nagad number, then submit the form. Demo only.' },
+    { id: 'rocket', name: 'Rocket', nameBn: 'রকেট', icon: '🚀', color: '#8c3494', accountType: 'Personal', accountNumber: '01934-567890', minAmount: 100, maxAmount: 30000, bonusPercent: 3, feePercent: 1.5, enabled: true, instructions: 'Send money to the demo Rocket number, then submit the form. Demo only.' },
+    { id: 'usdt', name: 'USDT-TRC20', nameBn: 'ইউএসডিটি', icon: '🪙', color: '#26a17b', accountType: 'TRC20', accountNumber: 'TDEMO9xKp2Qw7Lm3Rt5Yz8Bn4Vc6', minAmount: 500, maxAmount: 200000, bonusPercent: 6, feePercent: 0, enabled: true, instructions: 'Send USDT (TRC20) to the demo wallet address. Demo only — never send real funds.' },
+  ];
+  if (!Array.isArray(s.settings.paymentMethods) || !s.settings.paymentMethods.length) {
+    s.settings.paymentMethods = DEFAULT_METHODS.map((m) => ({ ...m }));
+    s.meta.migrated = true;
+  } else {
+    for (const d of DEFAULT_METHODS) {
+      if (!s.settings.paymentMethods.some((m) => m.id === d.id)) { s.settings.paymentMethods.push({ ...d }); s.meta.migrated = true; }
+    }
+  }
+  // A default broadcast announcement so the player lobby banner has demo content.
+  if (!s.meta.announcementsSeeded) {
+    if (!s.announcements.length) {
+      s.announcements.push({
+        id: 'AN1', message: '🎉 Weekend Tournament — ৳1,00,000 prize pool across slots & crash games!',
+        messageBn: '🎉 উইকেন্ড টুর্নামেন্ট — স্লট ও ক্র্যাশ গেমে ৳১,০০,০০০ প্রাইজ পুল!',
+        tone: 'gold', active: true, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), createdBy: 'system',
+      });
+    }
+    s.meta.announcementsSeeded = true;
+    s.meta.migrated = true;
+  }
+  // Migration: older store files had no `popular` flag. Apply defaults once (then the admin owns the flags).
+  if (!s.meta.popularMigrated) {
+    for (const g of s.games) {
+      if (typeof g.popular !== 'boolean') g.popular = POPULAR_DEFAULT.has(g.name);
+      if (g.name === 'Super Ace') { g.popular = true; g.enabled = true; }
+    }
+    s.meta.popularMigrated = true;
+    s.meta.migrated = true;
+  }
+  // Migration: make sure every game in the seed catalog exists in the store (new titles are appended).
+  const known = new Set(s.games.map((g) => g.name));
+  const missing = buildGames().filter((g) => !known.has(g.name));
+  if (missing.length) {
+    const maxSort = s.games.reduce((m, g) => Math.max(m, Number(g.sort) || 0), 0);
+    missing.forEach((g, i) => s.games.push({ ...g, sort: maxSort + (i + 1) * 10 }));
+    s.meta.migrated = true;
+  }
+  return s;
+}
+
+export function initStore() {
+  ensureDir();
+  let loaded = null;
+  if (fs.existsSync(STORE_FILE)) {
+    try {
+      loaded = JSON.parse(fs.readFileSync(STORE_FILE, 'utf8'));
+    } catch (err) {
+      // Corrupt store: keep a backup copy and reseed rather than crashing.
+      try {
+        const backup = STORE_FILE.replace(/\.json$/, '.corrupt-' + Date.now() + '.json');
+        fs.copyFileSync(STORE_FILE, backup);
+      } catch { /* ignore */ }
+      console.warn('[store] store.json could not be parsed, reseeding demo data:', err.message);
+    }
+  }
+  if (!loaded || !loaded.players || !loaded.games) {
+    loaded = buildSeed(new Date());
+    writeStore(loaded);
+    console.log('[store] seeded demo dataset ->', STORE_FILE);
+  } else {
+    console.log('[store] loaded', STORE_FILE);
+  }
+  state = normalize(loaded);
+  agsoft.setNode(state.settings.node);
+  if (state.meta.migrated) { delete state.meta.migrated; writeStore(state); }
+  pruneSessions();
+  return state;
+}
+
+export function getState() {
+  if (!state) initStore();
+  return state;
+}
+
+export function save() {
+  if (!state) return;
+  writeStore(state);
+}
+
+export function resetDemo() {
+  state = normalize(buildSeed(new Date()));
+  agsoft.setNode(state.settings.node);
+  save();
+  return state;
+}
+
+export function addAudit(actor, action, detail = '') {
+  const s = getState();
+  s.audit.unshift({ id: 'AU' + crypto.randomBytes(4).toString('hex'), at: new Date().toISOString(), actor, action, detail });
+  s.audit = s.audit.slice(0, 300);
+}
+
+export function nextId(prefix) {
+  return prefix + crypto.randomBytes(4).toString('hex').toUpperCase();
+}
+
+/* ----------------------------- sessions ----------------------------- */
+
+export function createSession({ role, playerId = null, label = '', adminRole = null }) {
+  const s = getState();
+  const token = crypto.randomBytes(32).toString('hex');
+  s.sessions.push({ token, role, playerId, label, adminRole, createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + SESSION_TTL_MS).toISOString() });
+  s.sessions = s.sessions.slice(-200);
+  save();
+  return token;
+}
+
+export function findSession(token) {
+  if (!token) return null;
+  const s = getState();
+  const sess = s.sessions.find((x) => x.token === token);
+  if (!sess) return null;
+  if (new Date(sess.expiresAt).getTime() < Date.now()) return null;
+  return sess;
+}
+
+export function destroySession(token) {
+  if (!token) return;
+  const s = getState();
+  const before = s.sessions.length;
+  s.sessions = s.sessions.filter((x) => x.token !== token);
+  if (s.sessions.length !== before) save();
+}
+
+function pruneSessions() {
+  const now = Date.now();
+  const before = state.sessions.length;
+  state.sessions = state.sessions.filter((x) => new Date(x.expiresAt).getTime() > now);
+  if (state.sessions.length !== before) writeStore(state);
+}
+
+export function storeFilePath() {
+  return STORE_FILE;
+}

@@ -1,0 +1,862 @@
+/* AGSoft Play — player-facing SPA (vanilla JS, hash router) */
+const $ = (sel, root = document) => root.querySelector(sel);
+const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
+
+const state = {
+  token: localStorage.getItem('ag_token') || null,
+  meta: null,
+  user: null,
+  route: { name: 'lobby' },
+  lobby: { category: 'all', search: '', provider: 'all', sort: 'popular' },
+  promoFilter: 'all',
+};
+
+/* ------------------------------ utilities ------------------------------ */
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fmtMoney = (n, decimals = 2) => '৳' + Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+const fmtNum = (n) => Number(n || 0).toLocaleString('en-US');
+const fmtDate = (iso) => {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  return d.toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false });
+};
+const timeAgo = (iso) => {
+  if (!iso) return '—';
+  const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
+  if (s < 60) return 'just now';
+  if (s < 3600) return Math.floor(s / 60) + 'm ago';
+  if (s < 86400) return Math.floor(s / 3600) + 'h ago';
+  return Math.floor(s / 86400) + 'd ago';
+};
+const initials = (name) => String(name || '?').split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
+const avatarBg = (hue) => `linear-gradient(135deg, hsl(${hue} 80% 58%), hsl(${(hue + 60) % 360} 80% 45%))`;
+const catLabel = (id) => {
+  const c = (state.meta?.categories || []).find((x) => x.id === id);
+  return c ? { label: c.label, labelBn: c.labelBn, icon: c.icon } : { label: id, labelBn: id, icon: '🎮' };
+};
+const BADGE_CLASS = { HOT: 'badge-red', NEW: 'badge-green', TOP: 'badge-gold', LIVE: 'badge-cyan' };
+const PROVIDER_FALLBACK = [
+  { slug: 'jili', name: 'JILI', icon: '🎯', color: '#f43f5e', color2: '#7c2d12' },
+  { slug: 'pgsoft', name: 'PGSoft', icon: '🐯', color: '#f59e0b', color2: '#7c2d12' },
+  { slug: 'pragmatic', name: 'Pragmatic', icon: '🍬', color: '#ec4899', color2: '#4c1d95' },
+  { slug: 'bg', name: 'BG', icon: '🎥', color: '#22d3ee', color2: '#164e63' },
+];
+const providerMeta = (slug) => (state.meta?.providers || PROVIDER_FALLBACK).find((p) => p.slug === slug) || { slug, name: slug.toUpperCase(), nameBn: '', tagline: '', taglineBn: '', icon: '🎮', color: '#7c5cff', color2: '#1e1b4b' };
+const TXN_LABEL = {
+  deposit: { en: 'Deposit', bn: 'ডিপোজিট', icon: '⬇️' },
+  withdrawal: { en: 'Withdrawal', bn: 'উইথড্র', icon: '⬆️' },
+  bet: { en: 'Bet', bn: 'বেট', icon: '🎲' },
+  win: { en: 'Win', bn: 'উইন', icon: '🏆' },
+  bonus: { en: 'Bonus', bn: 'বোনাস', icon: '🎁' },
+};
+
+function toast(message, type = 'info') {
+  const el = document.createElement('div');
+  el.className = 'toast ' + (type === 'error' ? 'error' : type === 'success' ? 'success' : '');
+  el.textContent = message;
+  $('#toasts').appendChild(el);
+  setTimeout(() => { el.style.opacity = '0'; el.style.transition = 'opacity .25s'; setTimeout(() => el.remove(), 260); }, 3200);
+}
+
+function modal({ title, html, actions = [] }) {
+  const root = $('#modal-root');
+  root.innerHTML = `<div class="modal-backdrop" data-close="1"><div class="modal" role="dialog" aria-modal="true">
+    <h3>${esc(title)}</h3><div class="modal-body">${html}</div>
+    <div class="modal-actions">${actions.map((a, i) => `<button class="btn ${a.cls || ''}" data-action="${i}">${esc(a.label)}</button>`).join('')}</div>
+  </div></div>`;
+  const close = () => { root.innerHTML = ''; };
+  $$('[data-action]', root).forEach((btn) => btn.addEventListener('click', async () => {
+    const a = actions[Number(btn.dataset.action)];
+    if (a && a.onClick) { const keep = await a.onClick(btn); if (keep === false) return; }
+    close();
+  }));
+  root.querySelector('.modal-backdrop').addEventListener('click', (e) => { if (e.target.dataset.close) close(); });
+  return close;
+}
+
+async function api(path, { method = 'GET', body } = {}) {
+  const headers = {};
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  if (state.token) headers.Authorization = 'Bearer ' + state.token;
+  let res;
+  try {
+    res = await fetch('/api' + path, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined, credentials: 'same-origin' });
+  } catch {
+    const e = new Error('নেটওয়ার্ক সমস্যা — সার্ভারে পৌঁছানো যাচ্ছে না / Network error');
+    e.network = true; throw e;
+  }
+  let json = null;
+  try { json = await res.json(); } catch { /* ignore */ }
+  if (!res.ok || !json || json.ok === false) {
+    const err = new Error(json?.message || json?.providerMessage || json?.error || `HTTP ${res.status}`);
+    err.status = res.status; err.code = json?.error; err.json = json;
+    throw err;
+  }
+  return json;
+}
+
+/* ------------------------------ boot / routing ------------------------------ */
+function parseHash() {
+  // Clean path support too: /provider/jili is served index.html and routed client-side.
+  const pathMatch = location.pathname.match(/^\/provider\/([a-z0-9_-]+)\/?$/i);
+  if (pathMatch && (!location.hash || location.hash === '#/lobby')) return { name: 'provider', slug: pathMatch[1].toLowerCase() };
+  const raw = (location.hash || '#/lobby').replace(/^#\/?/, '');
+  const [pathPart] = raw.split('?');
+  const seg = pathPart.split('/').filter(Boolean);
+  if (!seg.length) return { name: 'lobby' };
+  if (seg[0] === 'game' && seg[1]) return { name: 'game', id: seg[1] };
+  if (seg[0] === 'provider' && seg[1]) return { name: 'provider', slug: seg[1].toLowerCase() };
+  if (['login', 'lobby', 'wallet', 'history', 'profile', 'promotions'].includes(seg[0])) return { name: seg[0] };
+  return { name: 'lobby' };
+}
+
+function navigate(hash) {
+  // Leaving a clean /provider/... URL: reset pathname so hash routing works normally.
+  if (location.pathname !== '/' && !hash.startsWith('#/provider/')) {
+    history.pushState(null, '', '/');
+  }
+  if (location.hash === hash) { render(); } else { location.hash = hash; }
+}
+
+async function loadMeta() {
+  try { const r = await api('/meta'); state.meta = r.data; } catch (e) { console.warn('meta failed', e); }
+}
+
+async function boot() {
+  await loadMeta();
+  if (state.token) {
+    try {
+      const me = await api('/auth/me');
+      if (me.role === 'player') state.user = me.user; else state.token = null;
+    } catch { state.token = null; localStorage.removeItem('ag_token'); }
+  }
+  window.addEventListener('hashchange', render);
+  await render();
+}
+
+/* ------------------------------ shell ------------------------------ */
+const NAV = [
+  { hash: '#/lobby', label: 'Lobby', bn: 'লবি', icon: '🎮', key: 'lobby' },
+  { hash: '#/wallet', label: 'Wallet', bn: 'ওয়ালেট', icon: '👛', key: 'wallet' },
+  { hash: '#/history', label: 'History', bn: 'হিস্ট্রি', icon: '📜', key: 'history' },
+  { hash: '#/promotions', label: 'Promos', bn: 'প্রমোশন', icon: '🎁', key: 'promotions' },
+  { hash: '#/profile', label: 'Profile', bn: 'প্রোফাইল', icon: '👤', key: 'profile' },
+];
+
+function shell(active, content) {
+  const u = state.user;
+  const demo = state.meta?.demoMode;
+  return `
+  <div class="player-shell">
+    <header class="topbar">
+      <a class="brand" href="#/lobby">
+        <span class="brand-mark">A</span>
+        <span>AGSoft Play<small>${demo ? 'Demo Lobby' : 'Live Lobby'}</small></span>
+      </a>
+      <nav class="topnav">
+        ${NAV.map((n) => `<a href="${n.hash}" class="${active === n.key ? 'active' : ''}">${n.icon} ${n.label}</a>`).join('')}
+      </nav>
+      <div class="topbar-right">
+        ${demo ? `<span class="badge badge-demo" title="সব ডেটা ডেমো">DEMO</span>` : ''}
+        <a class="balance-chip" href="#/wallet" title="Wallet / ওয়ালেট"><span>👛</span><span id="balanceChip">${fmtMoney(u?.balance)}</span><span class="cur">BDT</span></a>
+        <a class="user-chip" href="#/profile" title="${esc(u?.name || '')}">
+          <span class="avatar" style="background:${avatarBg(u?.avatarHue ?? 220)}">${esc(initials(u?.name))}</span>
+          <span class="uname">${esc(u?.name || 'Player')}</span>
+        </a>
+      </div>
+    </header>
+    <main class="player-main" id="view">${content}</main>
+    <nav class="bottom-nav">
+      ${NAV.map((n) => `<a href="${n.hash}" class="${active === n.key ? 'active' : ''}"><span class="bi">${n.icon}</span><span>${n.bn}</span></a>`).join('')}
+    </nav>
+  </div>`;
+}
+
+function updateBalanceChip(balance) {
+  if (state.user) state.user.balance = balance;
+  const chip = $('#balanceChip');
+  if (chip) chip.textContent = fmtMoney(balance);
+}
+
+/* ------------------------------ login ------------------------------ */
+function renderLogin() {
+  const meta = state.meta || {};
+  const live = meta.live || {};
+  const liveText = live.reachable === null || live.reachable === undefined
+    ? 'Agsoft API: এখনো প্রোব করা হয়নি'
+    : live.authVerified
+      ? `Agsoft API: live auth verified (${esc(live.code || 'C10000')})`
+      : `Agsoft API: হোস্ট রিচেবল, কিন্তু signed request প্রত্যাখ্যাত (${esc(live.code || '—')}) — তাই ডেমো মোড`;
+  $('#app').innerHTML = `
+  <div class="login-wrap">
+    <section class="login-art">
+      <img src="/img/hero-banner.png" alt="AGSoft Play hero artwork" onerror="this.style.display='none'" />
+      <div class="art-copy">
+        <div class="art-badges">
+          <span class="badge badge-gold">🎰 Slots</span><span class="badge badge-cyan">🐟 Fish</span>
+          <span class="badge badge-violet">🎥 Live</span><span class="badge badge-green">🚀 Crash</span>
+        </div>
+        <h2>একটি লবি,<br/>সব গেমিং অ্যাকশন।</h2>
+        <p>Agsoft Games merchant API-এর জন্য তৈরি প্লেয়ার লবি ও অ্যাডমিন প্যানেল। ${meta.demoMode ? 'এই মুহূর্তে সব স্ক্রিন ডেমো ডেটায় চলছে।' : 'লাইভ মোড চালু আছে।'}</p>
+      </div>
+    </section>
+    <section class="login-panel">
+      <div class="login-card">
+        <div class="brand"><span class="brand-mark">A</span><span>AGSoft Play<small>${esc(meta.merchantName || 'Merchant')}</small></span></div>
+        <h1>স্বাগতম 👋</h1>
+        <p class="lead">লগইন করুন অথবা ডেমো প্লেয়ার হিসেবে ঘুরে দেখুন। <br/>Sign in with your merchant account or explore the demo.</p>
+        ${meta.demoMode ? `<div class="alert alert-demo mb-2"><span>🧪</span><div><strong>Demo mode চালু আছে।</strong> সব গেম, ব্যালেন্স, বেট ও ট্রানজেকশন এই অ্যাপের নিজস্ব ডেমো ডেটাসেট থেকে আসছে — এগুলো আসল Agsoft ডেটা নয়।</div></div>` : ''}
+        <div class="tabs" id="loginTabs">
+          <button data-tab="merchant" class="active">Merchant Login</button>
+          <button data-tab="apikey">API Key</button>
+        </div>
+        <form id="loginForm" autocomplete="off">
+          <div class="col" data-pane="merchant">
+            <div class="field"><label>Username / ইউজারনেম</label><input class="input" name="username" placeholder="আপনার merchant username" autocomplete="username" /></div>
+            <div class="field"><label>Password / পাসওয়ার্ড</label><input class="input" name="password" type="password" placeholder="••••••••" autocomplete="current-password" /></div>
+          </div>
+          <div class="col hidden" data-pane="apikey">
+            <div class="field"><label>Merchant Code</label><input class="input" name="merchantCode" placeholder="Merchant code (sn)" autocomplete="off" /></div>
+            <div class="field"><label>API Key / Secret</label><input class="input" name="apiKey" type="password" placeholder="API secret key" autocomplete="off" /></div>
+          </div>
+          <button class="btn btn-primary btn-lg btn-block mt-2" type="submit" id="loginSubmit">লগইন করুন / Sign in</button>
+        </form>
+        <div class="divider">অথবা / or</div>
+        <button class="btn btn-violet btn-lg btn-block" id="demoLogin">🎮 ডেমো লগইন (Demo Login)</button>
+        <p class="login-foot">নিরাপত্তা: ক্রেডেনশিয়াল শুধু সার্ভারে যাচাই হয়, কখনো ব্রাউজারে দেখানো বা লগ করা হয় না।<br/>
+        <a href="/admin">Admin panel →</a></p>
+        <div class="alert mt-2 small"><span>🛰️</span><div>${liveText}<br/><span class="muted">Node: ${esc(meta.nodeLabel || '—')} · Mode: ${meta.demoMode ? 'Demo' : 'Live'}</span></div></div>
+      </div>
+    </section>
+  </div>`;
+
+  let tab = 'merchant';
+  $$('#loginTabs button').forEach((btn) => btn.addEventListener('click', () => {
+    tab = btn.dataset.tab;
+    $$('#loginTabs button').forEach((b) => b.classList.toggle('active', b === btn));
+    $$('[data-pane]').forEach((p) => p.classList.toggle('hidden', p.dataset.pane !== tab));
+  }));
+
+  $('#loginForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    const body = tab === 'merchant'
+      ? { mode: 'merchant', username: fd.get('username') || '', password: fd.get('password') || '' }
+      : { mode: 'apikey', merchantCode: fd.get('merchantCode') || '', apiKey: fd.get('apiKey') || '' };
+    const btn = $('#loginSubmit');
+    btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> যাচাই হচ্ছে…';
+    try {
+      const r = await api('/auth/login', { method: 'POST', body });
+      state.token = r.token; localStorage.setItem('ag_token', r.token);
+      state.user = r.user;
+      toast('স্বাগতম, ' + r.user.name + '!', 'success');
+      navigate('#/lobby');
+    } catch (err) {
+      toast(err.message || 'Login failed', 'error');
+      btn.disabled = false; btn.textContent = 'লগইন করুন / Sign in';
+    }
+  });
+
+  $('#demoLogin').addEventListener('click', async () => {
+    try {
+      const r = await api('/auth/login', { method: 'POST', body: { mode: 'demo' } });
+      state.token = r.token; localStorage.setItem('ag_token', r.token);
+      state.user = r.user;
+      toast('ডেমো লগইন সফল — এখন আপনি ' + r.user.name, 'success');
+      navigate('#/lobby');
+    } catch (err) { toast(err.message, 'error'); }
+  });
+}
+
+/* ------------------------------ lobby ------------------------------ */
+function gameCard(g) {
+  const c = catLabel(g.category);
+  return `<article class="game-card" data-game="${esc(g.id)}" tabindex="0" role="button" aria-label="Play ${esc(g.name)}">
+    <div class="game-cover">
+      ${g.image ? `<img src="${esc(g.image)}" alt="${esc(g.name)} cover art" loading="lazy" onerror="this.remove()" />` : ''}
+      <div class="fallback" style="--g1:${esc(g.gradient?.[0] || '#7c5cff')};--g2:${esc(g.gradient?.[1] || '#1e1b4b')}"><span>${esc(g.icon || '🎮')}</span></div>
+      <div class="game-badges">${g.popular ? `<span class="badge badge-gold">🔥 POPULAR</span>` : ''}${g.badge ? `<span class="badge ${BADGE_CLASS[g.badge] || 'badge-gold'}">${g.badge === 'LIVE' ? '● LIVE' : esc(g.badge)}</span>` : ''}</div>
+      <div class="game-play"><span class="play-btn">▶ Play</span></div>
+    </div>
+    <div class="game-body">
+      <div class="g-name">${esc(g.name)}</div>
+      <div class="g-bn">${esc(g.nameBn || '')}</div>
+      <div class="g-sub"><b>${esc(g.provider)}</b><span>${c.icon} ${esc(c.label)}</span></div>
+    </div>
+  </article>`;
+}
+
+async function renderLobby() {
+  $('#app').innerHTML = shell('lobby', `<div class="loading-screen"><span class="spinner"></span><span>গেম লোড হচ্ছে…</span></div>`);
+  let data;
+  try {
+    const q = new URLSearchParams({ category: state.lobby.category, search: state.lobby.search, provider: state.lobby.provider, sort: state.lobby.sort });
+    data = (await api('/games?' + q.toString())).data;
+  } catch (e) {
+    $('#view').innerHTML = `<div class="empty-state"><div class="big">⚠️</div><b>গেম লোড করা যায়নি</b>${esc(e.message)}</div>`;
+    return;
+  }
+  const meta = state.meta || {};
+  const u = state.user;
+  const counts = data.counts || {};
+  const cats = (meta.categories || []).filter((c) => c.id !== 'all');
+
+  const catTiles = `
+    <div class="cat-tiles">
+      ${cats.map((c) => `<div class="cat-tile ${state.lobby.category === c.id ? 'active' : ''}" data-cat="${c.id}">
+        <img src="/img/cat-${c.id}.jpg" alt="${esc(c.label)}" loading="lazy" onerror="this.remove()" />
+        <span class="cat-count">${counts[c.id] ?? 0}</span>
+        <span class="cat-label"><b>${c.icon} ${esc(c.label)}</b><span>${esc(c.labelBn)}</span></span>
+      </div>`).join('')}
+    </div>`;
+
+  const view = `
+    <section class="hero">
+      <img src="/img/hero-banner.png" alt="" onerror="this.remove()" />
+      <div class="hero-inner">
+        <div class="eyebrow">✨ ${meta.demoMode ? 'DEMO LOBBY · ডেমো লবি' : 'LIVE LOBBY'}</div>
+        <h1>স্বাগতম, <span>${esc((u?.name || 'Player').split(' ')[0])}</span>!<br/>আজ কী খেলবেন?</h1>
+        <p>${fmtNum(data.counts?.all ?? data.total)}টি গেম, ৬টি ক্যাটাগরি — স্লট, ফিশ, লাইভ ক্যাসিনো, টেবিল, ক্র্যাশ ও আর্কেড। ${meta.demoMode ? 'সব রাউন্ড ডেমো ব্যালেন্সে খেলা হয়।' : ''}</p>
+        <div class="hero-actions">
+          <button class="btn btn-primary btn-lg" id="heroPlay">🎰 এখনই খেলুন</button>
+          <a class="btn btn-lg" href="#/provider/jili">🎯 JILI গেম দেখুন</a>
+        </div>
+      </div>
+    </section>
+    <div class="section-head"><h2>ক্যাটাগরি <span class="count">Categories</span></h2></div>
+    ${catTiles}
+    <div class="section-head"><h2>প্রোভাইডার <span class="count">Providers</span></h2><span class="muted small">প্রোভাইডার পেজে Popular সেকশনসহ সব গেম</span></div>
+    <div class="provider-strip">
+      ${(meta.providers || PROVIDER_FALLBACK).map((p) => `<a class="provider-chip" href="#/provider/${esc(p.slug)}" style="--pc:${esc(p.color)};--pc2:${esc(p.color2)}">
+        <span class="pi">${esc(p.icon)}</span>
+        <span class="pt"><b>${esc(p.name)}</b><small>${fmtNum(data.providerCounts?.[p.name] ?? 0)} games · ${esc(p.nameBn || '')}</small></span>
+        <span class="pa">→</span>
+      </a>`).join('')}
+    </div>
+    <div class="section-head">
+      <h2>গেম লবি <span class="count">${data.total} games</span></h2>
+      <div class="row">
+        <div class="search-box"><span class="icon">🔍</span><input class="input" id="gameSearch" placeholder="গেম বা প্রোভাইডার খুঁজুন…" value="${esc(state.lobby.search)}" /></div>
+        <select class="select" id="providerFilter" style="width:auto;min-width:140px">
+          <option value="all">সব প্রোভাইডার</option>
+          ${data.providers.map((p) => `<option value="${esc(p)}" ${state.lobby.provider === p ? 'selected' : ''}>${esc(p)}</option>`).join('')}
+        </select>
+        <select class="select" id="sortFilter" style="width:auto;min-width:130px">
+          <option value="popular" ${state.lobby.sort === 'popular' ? 'selected' : ''}>জনপ্রিয়</option>
+          <option value="new" ${state.lobby.sort === 'new' ? 'selected' : ''}>নতুন</option>
+          <option value="name" ${state.lobby.sort === 'name' ? 'selected' : ''}>নাম (A-Z)</option>
+          <option value="rtp" ${state.lobby.sort === 'rtp' ? 'selected' : ''}>সর্বোচ্চ RTP</option>
+        </select>
+      </div>
+    </div>
+    <div class="chip-scroll mb-2">
+      <button class="chip ${state.lobby.category === 'all' ? 'active' : ''}" data-cat="all">🎮 সব <span class="count">${counts.all ?? 0}</span></button>
+      ${cats.map((c) => `<button class="chip ${state.lobby.category === c.id ? 'active' : ''}" data-cat="${c.id}">${c.icon} ${esc(c.label)} <span class="count">${counts[c.id] ?? 0}</span></button>`).join('')}
+    </div>
+    ${data.games.length ? `<div class="game-grid">${data.games.map(gameCard).join('')}</div>` : `<div class="empty-state"><div class="big">🔍</div><b>কোনো গেম পাওয়া যায়নি</b>অন্য কিছু লিখে খুঁজুন বা ফিল্টার বদলান।</div>`}
+    ${meta.demoMode ? `<div class="alert alert-demo mt-3"><span>🧪</span><div><strong>Demo data:</strong> এই লবির গেম তালিকা, ক্যাটাগরি ও সব ব্যালেন্স ডেমো ডেটাসেটের — Agsoft-এর লাইভ ক্যাটালগ নয়। লাইভ ক্যাটালগ আসবে <span class="mono">/game/v5/games</span> থেকে, যখন auth যাচাই হবে।</div></div>` : ''}
+  `;
+  $('#app').innerHTML = shell('lobby', view);
+
+  const bindGame = (el) => {
+    el.addEventListener('click', () => navigate('#/game/' + el.dataset.game));
+    el.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); navigate('#/game/' + el.dataset.game); } });
+  };
+  $$('.game-card').forEach(bindGame);
+  $$('[data-cat]').forEach((el) => el.addEventListener('click', () => {
+    state.lobby.category = el.dataset.cat; renderLobby();
+  }));
+  let timer;
+  $('#gameSearch').addEventListener('input', (e) => {
+    clearTimeout(timer);
+    timer = setTimeout(() => { state.lobby.search = e.target.value.trim(); renderLobby().then(() => { const i = $('#gameSearch'); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }); }, 320);
+  });
+  $('#providerFilter').addEventListener('change', (e) => { state.lobby.provider = e.target.value; renderLobby(); });
+  $('#sortFilter').addEventListener('change', (e) => { state.lobby.sort = e.target.value; renderLobby(); });
+  $('#heroPlay').addEventListener('click', () => {
+    const first = $('.game-card');
+    if (first) navigate('#/game/' + first.dataset.game);
+  });
+}
+
+/* ------------------------------ provider page ------------------------------ */
+async function renderProvider(slug) {
+  $('#app').innerHTML = shell('lobby', `<div class="loading-screen"><span class="spinner"></span><span>প্রোভাইডার লোড হচ্ছে…</span></div>`);
+  const p = providerMeta(slug);
+  let data;
+  try { data = (await api('/games?provider=' + encodeURIComponent(p.name) + '&sort=popular')).data; }
+  catch (e) { $('#view').innerHTML = `<div class="empty-state"><div class="big">🎮</div><b>প্রোভাইডার লোড করা যায়নি</b>${esc(e.message)}</div>`; return; }
+  const games = data.games || [];
+  const popular = games.filter((g) => g.popular);
+  const rest = games.filter((g) => !g.popular);
+  const allProviders = (state.meta?.providers || PROVIDER_FALLBACK);
+  const isJili = p.slug === 'jili';
+  const meta = state.meta || {};
+
+  const view = `
+    <div class="row mb-2"><a class="btn btn-ghost btn-sm" href="#/lobby">← লবি / Lobby</a><span class="muted small">Provider / প্রোভাইডার</span></div>
+    <section class="provider-hero" style="--pc:${esc(p.color)};--pc2:${esc(p.color2)}">
+      <div class="ph-icon">${esc(p.icon)}</div>
+      <div class="grow">
+        <div class="eyebrow">${isJili ? '🎯 DEDICATED PROVIDER PAGE' : 'PROVIDER'} · ${fmtNum(games.length)} GAMES</div>
+        <h1>${esc(p.name)} <span>${esc(p.nameBn || '')}</span></h1>
+        <p>${esc(p.taglineBn || '')} — ${esc(p.tagline || '')}</p>
+        <div class="row wrap gap-sm mt-1">
+          <span class="badge badge-gold">🔥 ${popular.length} popular</span>
+          <span class="badge">${fmtNum(rest.length)} more games</span>
+          ${meta.demoMode ? '<span class="badge badge-demo">DEMO CATALOG</span>' : ''}
+        </div>
+      </div>
+    </section>
+    <div class="chip-scroll mb-2">
+      ${allProviders.map((x) => `<a class="chip ${x.slug === p.slug ? 'active' : ''}" href="#/provider/${esc(x.slug)}">${esc(x.icon)} ${esc(x.name)} <span class="count">${fmtNum(data.providerCounts?.[x.name] ?? 0)}</span></a>`).join('')}
+    </div>
+
+    <div class="section-head"><h2>🔥 Popular <span class="count">জনপ্রিয় ${esc(p.name)} গেম</span></h2><span class="muted small">অ্যাডমিন প্যানেল থেকে নিয়ন্ত্রিত</span></div>
+    ${popular.length ? `<div class="game-grid" id="popularGrid">${popular.map(gameCard).join('')}</div>` : `<div class="empty-state"><div class="big">🔥</div><b>এই মুহূর্তে কোনো popular গেম নেই</b>অ্যাডমিন <span class="mono">Games → Popular</span> থেকে টগল করে যোগ করতে পারেন।</div>`}
+
+    <div class="section-head"><h2>${isJili ? '🎮 সব JILI গেম' : '🎮 আরও গেম'} <span class="count">${rest.length} games</span></h2></div>
+    ${rest.length ? `<div class="game-grid">${rest.map(gameCard).join('')}</div>` : `<div class="empty-state"><div class="big">🎮</div><b>${isJili ? 'সব JILI গেম ইতোমধ্যে Popular সেকশনে আছে' : 'কোনো গেম নেই'}</b></div>`}
+
+    <div class="alert alert-demo mt-3"><span>🧪</span><div><strong>Demo catalog:</strong> ${esc(p.name)} পেজের গেম তালিকা, Popular ফ্ল্যাগ ও ক্রম ডেমো ডেটাসেট থেকে আসছে। লাইভ মোডে প্রোভাইডার ও গেম তালিকা Agsoft <span class="mono">/game/v5/providers</span> ও <span class="mono">/game/v5/games</span> থেকে আসবে; disabled গেম প্লেয়ারদের কখনো দেখানো হয় না।</div></div>`;
+  $('#app').innerHTML = shell('lobby', view);
+  $$('.game-card').forEach((el) => {
+    el.addEventListener('click', () => navigate('#/game/' + el.dataset.game));
+    el.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); navigate('#/game/' + el.dataset.game); } });
+  });
+}
+
+/* ------------------------------ game launch view ------------------------------ */
+const REEL_SYMBOLS = ['🍒', '7️⃣', '💎', '⭐', '🍋', '🔔', '🍀', '👑', '🍇', '💰'];
+
+async function renderGame(id) {
+  $('#app').innerHTML = shell('lobby', `<div class="loading-screen"><span class="spinner"></span><span>গেম লোড হচ্ছে…</span></div>`);
+  let g;
+  try { g = (await api('/games/' + encodeURIComponent(id))).data; }
+  catch (e) { $('#view').innerHTML = `<div class="empty-state"><div class="big">🎮</div><b>গেম পাওয়া যায়নি</b>${esc(e.message)}<div class="mt-2"><a class="btn btn-primary" href="#/lobby">← লবিতে ফিরুন</a></div></div>`; return; }
+  const c = catLabel(g.category);
+  const meta = state.meta || {};
+  const demo = meta.demoMode;
+  const view = `
+    <div class="row mb-2"><a class="btn btn-ghost btn-sm" href="#/lobby">← লবি / Lobby</a><span class="muted small">${esc(g.provider)} · ${c.icon} ${esc(c.label)}</span></div>
+    <div class="launch-layout">
+      <section class="launch-stage">
+        ${g.image ? `<img class="stage-bg" src="${esc(g.image)}" alt="" onerror="this.remove()" />` : ''}
+        <div class="stage-inner" id="stage">
+          <div class="big-icon">${esc(g.icon)}</div>
+          <h2>${esc(g.name)} <span class="muted" style="font-weight:500;font-size:15px">${esc(g.nameBn || '')}</span></h2>
+          <p id="stageNote">${demo ? 'এটি একটি ডেমো গেম লঞ্চ স্ক্রিন। নিচের বাটনে ক্লিক করলে একটি ডেমো সেশন তৈরি হবে এবং আপনি ডেমো স্পিন চালাতে পারবেন। আসল Agsoft গেম URL শুধু verified লাইভ মোডে আসে।' : 'Launch creates a real Agsoft game session via /game/v5/game/url and opens the returned game URL.'}</p>
+          <button class="btn btn-primary btn-lg" id="launchBtn">🚀 Launch Game</button>
+          <div id="stageResult" class="mt-2"></div>
+        </div>
+      </section>
+      <aside class="col">
+        <div class="card tight">
+          <div class="row" style="gap:14px">
+            <div style="width:74px;height:74px;border-radius:16px;overflow:hidden;flex:none;position:relative">
+              ${g.image ? `<img src="${esc(g.image)}" alt="" style="width:100%;height:100%;object-fit:cover" onerror="this.remove()" />` : ''}
+              <div class="fallback" style="--g1:${esc(g.gradient?.[0] || '#7c5cff')};--g2:${esc(g.gradient?.[1] || '#1e1b4b')};font-size:34px"><span>${esc(g.icon)}</span></div>
+            </div>
+            <div>
+              <div style="font-weight:800;font-size:16px">${esc(g.name)}</div>
+              <div class="muted small">${esc(g.provider)} · ${esc(g.code)}</div>
+              <div class="row gap-sm mt-1"><span class="badge badge-gold">RTP ${g.rtp}%</span><span class="badge">${esc(g.volatility)} volatility</span></div>
+            </div>
+          </div>
+          <div class="kv-list">
+            <div class="kv"><span>ক্যাটাগরি / Category</span><b>${c.icon} ${esc(c.label)}</b></div>
+            <div class="kv"><span>সর্বনিম্ন বেট</span><b>${fmtMoney(10, 0)}</b></div>
+            <div class="kv"><span>সর্বোচ্চ বেট (ডেমো)</span><b>${fmtMoney(5000, 0)}</b></div>
+            <div class="kv"><span>মোড / Mode</span><b>${demo ? '<span class="badge badge-demo">DEMO</span>' : '<span class="badge badge-green">LIVE</span>'}</b></div>
+          </div>
+        </div>
+        <div class="card tight" id="demoPanel">
+          <div class="card-title">🎲 ডেমো প্লে <span class="sub">Demo spin (সিমুলেটেড)</span></div>
+          <p class="muted small" style="margin:0 0 10px">ডেমো ব্যালেন্স ব্যবহার করে রাউন্ড খেলুন। ফলাফল সিমুলেটেড, কোনো আসল টাকা বা Agsoft রাউন্ড নয়।</p>
+          <div class="bet-row" id="betRow">
+            ${[10, 50, 100, 250, 500, 1000].map((b, i) => `<button class="bet-opt ${i === 2 ? 'active' : ''}" data-bet="${b}">${fmtMoney(b, 0)}</button>`).join('')}
+          </div>
+          <div class="field mt-2"><label>কাস্টম বেট (৳10–৳5000)</label><input class="input" id="customBet" type="number" min="10" max="5000" step="10" placeholder="যেমন 200" /></div>
+          <button class="btn btn-violet btn-block mt-2" id="spinBtn">🎰 ডেমো স্পিন</button>
+          <div class="small muted mt-1" id="spinStatus"></div>
+        </div>
+        <div class="card tight">
+          <div class="card-title">📊 এই গেমে আপনার রাউন্ড</div>
+          <div id="recentRounds" class="col gap-sm"><span class="muted small">লোড হচ্ছে…</span></div>
+        </div>
+      </aside>
+    </div>`;
+  $('#app').innerHTML = shell('lobby', view);
+
+  let selectedBet = 100;
+  $$('#betRow .bet-opt').forEach((b) => b.addEventListener('click', () => {
+    selectedBet = Number(b.dataset.bet);
+    $$('#betRow .bet-opt').forEach((x) => x.classList.toggle('active', x === b));
+    $('#customBet').value = '';
+  }));
+  $('#customBet').addEventListener('input', (e) => { if (e.target.value) { selectedBet = Number(e.target.value); $$('#betRow .bet-opt').forEach((x) => x.classList.remove('active')); } });
+
+  $('#launchBtn').addEventListener('click', async () => {
+    const btn = $('#launchBtn');
+    btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> Launching…';
+    try {
+      const r = (await api(`/games/${encodeURIComponent(g.id)}/launch`, { method: 'POST' })).data;
+      if (r.demo) {
+        $('#stageResult').innerHTML = `<div class="alert alert-demo" style="text-align:left"><span>🧪</span><div><strong>Demo session তৈরি হয়েছে</strong><br/><span class="mono small">${esc(r.session.sessionId)}</span> · ${esc(fmtDate(r.session.startedAt))}<br/>${esc(r.session.note)}</div></div>`;
+        btn.textContent = '✅ Demo session active';
+        $('#demoPanel').classList.remove('hidden');
+      } else if (r.launchUrl) {
+        $('#stageResult').innerHTML = `<a class="btn btn-primary" href="${esc(r.launchUrl)}" target="_blank" rel="noopener">🎮 Open game</a>`;
+        window.open(r.launchUrl, '_blank', 'noopener');
+        btn.disabled = false; btn.textContent = '🚀 Launch again';
+      } else {
+        $('#stageResult').innerHTML = `<div class="alert alert-warn">লঞ্চ সফল কিন্তু কোনো game URL পাওয়া যায়নি।</div>`;
+        btn.disabled = false; btn.textContent = '🚀 Launch Game';
+      }
+    } catch (e) {
+      $('#stageResult').innerHTML = `<div class="alert alert-danger" style="text-align:left"><span>⚠️</span><div><strong>Launch failed</strong><br/>${esc(e.message)}${e.json?.code ? `<br/><span class="mono small">code: ${esc(e.json.code)}</span>` : ''}</div></div>`;
+      btn.disabled = false; btn.textContent = '🚀 Launch Game';
+    }
+  });
+
+  const renderRounds = (bets) => {
+    const el = $('#recentRounds');
+    if (!bets.length) { el.innerHTML = `<span class="muted small">এখনো কোনো রাউন্ড নেই — একটি ডেমো স্পিন চালান।</span>`; return; }
+    el.innerHTML = bets.slice(0, 6).map((b) => `<div class="row between"><div><div class="small" style="font-weight:700">${b.winAmount > 0 ? '🏆' : '•'} বেট ${fmtMoney(b.betAmount, 0)} ${b.winAmount > 0 ? `→ <span class="green">${fmtMoney(b.winAmount, 0)}</span> (${b.multiplier}x)` : '<span class="muted">— loss</span>'}</div><div class="muted" style="font-size:11px">${esc(fmtDate(b.createdAt))}</div></div><span class="badge ${b.winAmount > 0 ? 'badge-green' : ''}">${b.winAmount > 0 ? '+' + fmtMoney(b.winAmount - b.betAmount, 0) : '-' + fmtMoney(b.betAmount, 0)}</span></div>`).join('');
+  };
+  try { renderRounds((await api(`/bets?gameId=${encodeURIComponent(g.id)}&limit=6`)).data.bets); } catch { /* ignore */ }
+
+  $('#spinBtn').addEventListener('click', async () => {
+    const btn = $('#spinBtn');
+    const bet = Number(selectedBet);
+    if (!Number.isFinite(bet) || bet < 10 || bet > 5000) { toast('বেট ১০ থেকে ৫০০০ টাকার মধ্যে হতে হবে', 'error'); return; }
+    btn.disabled = true;
+    $('#stageResult').innerHTML = `<div class="reel-window spinning" id="reelWindow">${[0, 1, 2, 3, 4].map(() => `<div class="reel-cell">${REEL_SYMBOLS[Math.floor(Math.random() * REEL_SYMBOLS.length)]}</div>`).join('')}</div>`;
+    const spinTimer = setInterval(() => { $$('#reelWindow .reel-cell').forEach((c) => { c.textContent = REEL_SYMBOLS[Math.floor(Math.random() * REEL_SYMBOLS.length)]; }); }, 90);
+    try {
+      await new Promise((r) => setTimeout(r, 750));
+      const r = (await api('/demo/spin', { method: 'POST', body: { gameId: g.id, betAmount: bet } })).data;
+      clearInterval(spinTimer);
+      const win = r.round.winAmount > 0;
+      const cells = [0, 1, 2, 3, 4].map((i) => {
+        if (win) { const sym = REEL_SYMBOLS[Math.floor(Math.random() * REEL_SYMBOLS.length)]; return `<div class="reel-cell win">${i === 2 ? g.icon : sym}</div>`; }
+        return `<div class="reel-cell">${REEL_SYMBOLS[Math.floor(Math.random() * REEL_SYMBOLS.length)]}</div>`;
+      }).join('');
+      $('#stageResult').innerHTML = `<div class="reel-window" id="reelWindow">${cells}</div>
+        <div class="result-line mt-2 ${win ? 'green' : 'red'}">${win ? `🏆 WIN ${fmtMoney(r.round.winAmount)} (${r.round.multiplier}x)` : `😔 ${fmtMoney(r.round.betAmount)} হারলেন — আবার চেষ্টা করুন`}</div>
+        <div class="small muted">ডেমো ব্যালেন্স: <b class="gold">${fmtMoney(r.balance)}</b> · রাউন্ড ${esc(r.round.roundId)}</div>`;
+      updateBalanceChip(r.balance);
+      $('#spinStatus').textContent = 'সর্বশেষ রাউন্ড: ' + fmtDate(r.round.createdAt);
+      renderRounds((await api(`/bets?gameId=${encodeURIComponent(g.id)}&limit=6`)).data.bets);
+      toast(win ? `জিতেছেন ${fmtMoney(r.round.winAmount)}!` : 'ডেমো রাউন্ড সম্পন্ন', win ? 'success' : 'info');
+    } catch (e) {
+      clearInterval(spinTimer);
+      $('#stageResult').innerHTML = '';
+      toast(e.message, 'error');
+    }
+    btn.disabled = false;
+  });
+}
+
+/* ------------------------------ wallet ------------------------------ */
+async function renderWallet() {
+  $('#app').innerHTML = shell('wallet', `<div class="loading-screen"><span class="spinner"></span><span>ওয়ালেট লোড হচ্ছে…</span></div>`);
+  let d;
+  try { d = (await api('/wallet')).data; }
+  catch (e) { $('#view').innerHTML = `<div class="empty-state"><div class="big">👛</div><b>ওয়ালেট লোড হয়নি</b>${esc(e.message)}</div>`; return; }
+  const s = d.stats;
+  const demo = state.meta?.demoMode;
+  const methods = ['bKash', 'Nagad', 'Rocket', 'USDT-TRC20', 'Bank Transfer'];
+  const view = `
+    <div class="page-head"><div><h1>👛 ওয়ালেট <span class="muted" style="font-size:15px;font-weight:500">Wallet</span></h1><p>ব্যালেন্স, ডিপোজিট, উইথড্র ও ট্রানজেকশন হিস্ট্রি — এক জায়গায়।</p></div>
+      <a class="btn" href="#/history">📜 বেট হিস্ট্রি</a></div>
+    <div class="wallet-grid">
+      <div class="col gap-lg">
+        <div class="balance-hero">
+          <div class="label">উপলব্ধ ব্যালেন্স · Available balance</div>
+          <div class="amount" id="walletBalance">${fmtMoney(d.balance)}<small>${esc(d.currency)}</small></div>
+          <div class="row gap-sm mt-1"><span class="badge ${demo ? 'badge-demo' : 'badge-green'}">${demo ? 'DEMO BALANCE' : 'LIVE'}</span><span class="badge badge-gold">${esc(state.user?.tier || 'Bronze')} tier</span></div>
+          <div class="meta">
+            <div>মোট ডিপোজিট<b>${fmtMoney(s.deposits)}</b></div>
+            <div>মোট উইথড্র<b>${fmtMoney(s.withdrawals)}</b></div>
+            <div>পেন্ডিং উইথড্র<b class="gold">${fmtMoney(s.pendingWithdrawals)}</b></div>
+            <div>মোট বেট<b>${fmtMoney(s.totalBet)}</b></div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="panel-head"><h3>💳 ডিপোজিট / Deposit</h3><span class="badge">সর্বনিম্ন ${fmtMoney(d.minDeposit, 0)}</span></div>
+          ${demo ? `<div class="alert alert-demo mb-2"><span>🧪</span><div><strong>Demo deposit:</strong> ডেমো মোডে ডিপোজিট সঙ্গে সঙ্গে ডেমো ব্যালেন্সে যোগ হয়। লাইভ মোডে পেমেন্ট গেটওয়ে দরকার — কোনো আসল পেমেন্ট তৈরি হয় না।</div></div>` : `<div class="alert alert-warn mb-2"><span>⚠️</span><div>লাইভ মোডে ডিপোজিটের জন্য পেমেন্ট গেটওয়ে সংযুক্ত নেই।</div></div>`}
+          <form id="depositForm" class="col">
+            <div class="field"><label>পরিমাণ / Amount (৳)</label>
+              <div class="input-group"><span class="prefix">৳</span><input class="input" name="amount" type="number" min="${d.minDeposit}" step="50" placeholder="যেমন 1000" required /></div>
+              <div class="quick-amounts">${[500, 1000, 2000, 5000, 10000].map((a) => `<button type="button" class="chip" data-quick="${a}">৳${fmtNum(a)}</button>`).join('')}</div>
+            </div>
+            <div class="field"><label>মেথড / Method</label><select class="select" name="method">${methods.map((m) => `<option>${m}</option>`).join('')}</select></div>
+            <button class="btn btn-primary btn-block" type="submit" ${demo ? '' : 'disabled'}>⬇️ ডিপোজিট করুন</button>
+          </form>
+        </div>
+      </div>
+      <div class="col gap-lg">
+        <div class="card">
+          <div class="panel-head"><h3>🏦 উইথড্র / Withdraw</h3><span class="badge badge-amber">Admin approval</span></div>
+          <p class="muted small" style="margin:0 0 10px">উইথড্র রিকোয়েস্ট করলে পরিমাণ সঙ্গে সঙ্গে হোল্ড হয়; অ্যাডমিন অনুমোদন করলে পেআউট সম্পন্ন হয়, রিজেক্ট করলে ব্যালেন্সে ফেরত যায়। সর্বোচ্চ ${fmtMoney(d.maxWithdraw, 0)}।</p>
+          <form id="withdrawForm" class="col">
+            <div class="field"><label>পরিমাণ / Amount (৳)</label>
+              <div class="input-group"><span class="prefix">৳</span><input class="input" name="amount" type="number" min="100" max="${d.maxWithdraw}" step="50" placeholder="যেমন 500" required /></div>
+            </div>
+            <div class="field"><label>মেথড / Method</label><select class="select" name="method">${methods.map((m) => `<option>${m}</option>`).join('')}</select></div>
+            <button class="btn btn-violet btn-block" type="submit">⬆️ উইথড্র রিকোয়েস্ট</button>
+          </form>
+        </div>
+        <div class="card">
+          <div class="panel-head"><h3>🧾 সর্বশেষ ট্রানজেকশন</h3><span class="muted small">${d.transactions.length} টি</span></div>
+          <div class="col gap-sm" id="walletTxns">
+            ${d.transactions.length ? d.transactions.slice(0, 10).map(txnRow).join('') : `<span class="muted small">কোনো ট্রানজেকশন নেই।</span>`}
+          </div>
+        </div>
+      </div>
+    </div>`;
+  $('#app').innerHTML = shell('wallet', view);
+
+  $$('[data-quick]').forEach((b) => b.addEventListener('click', () => { $('#depositForm').amount.value = b.dataset.quick; }));
+  $('#depositForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    const btn = e.target.querySelector('button[type=submit]');
+    btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> প্রসেস হচ্ছে…';
+    try {
+      const r = (await api('/wallet/deposit', { method: 'POST', body: { amount: Number(fd.get('amount')), method: fd.get('method') } })).data;
+      toast(`ডিপোজিট সফল: ${fmtMoney(r.transaction.amount)} (ডেমো)`, 'success');
+      await renderWallet(); updateBalanceChip(r.balance);
+    } catch (err) { toast(err.message, 'error'); btn.disabled = false; btn.textContent = '⬇️ ডিপোজিট করুন'; }
+  });
+  $('#withdrawForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    const btn = e.target.querySelector('button[type=submit]');
+    btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> পাঠানো হচ্ছে…';
+    try {
+      const r = (await api('/wallet/withdraw', { method: 'POST', body: { amount: Number(fd.get('amount')), method: fd.get('method') } })).data;
+      toast(`উইথড্র রিকোয়েস্ট তৈরি হয়েছে (${r.transaction.id}) — অ্যাডমিন অনুমোদনের অপেক্ষায়`, 'success');
+      await renderWallet(); updateBalanceChip(r.balance);
+    } catch (err) { toast(err.message, 'error'); btn.disabled = false; btn.textContent = '⬆️ উইথড্র রিকোয়েস্ট'; }
+  });
+}
+
+function txnRow(t) {
+  const meta = TXN_LABEL[t.type] || { en: t.type, bn: t.type, icon: '•' };
+  const sign = ['deposit', 'win', 'bonus'].includes(t.type) ? '+' : '−';
+  const statusBadge = t.status === 'pending' ? '<span class="badge badge-amber">PENDING</span>' : t.status === 'rejected' ? '<span class="badge badge-red">REJECTED</span>' : '<span class="badge badge-green">COMPLETED</span>';
+  return `<div class="row between" style="gap:10px">
+    <div class="row" style="gap:10px;min-width:0">
+      <span class="txn-icon txn-${esc(t.type)}">${meta.icon}</span>
+      <div style="min-width:0">
+        <div style="font-weight:700;font-size:13px">${esc(meta.en)} · ${esc(meta.bn)} ${t.demo ? '<span class="badge badge-demo" style="font-size:9.5px;padding:1px 6px">DEMO</span>' : ''}</div>
+        <div class="muted" style="font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(t.method || '')} · ${esc(t.ref || t.id)} · ${esc(fmtDate(t.createdAt))}</div>
+      </div>
+    </div>
+    <div class="text-right nowrap"><div style="font-weight:800;font-size:13.5px" class="${['deposit', 'win', 'bonus'].includes(t.type) ? 'green' : t.type === 'withdrawal' ? 'red' : ''}">${sign}${fmtMoney(t.amount)}</div><div class="mt-1">${statusBadge}</div></div>
+  </div>`;
+}
+
+/* ------------------------------ history ------------------------------ */
+async function renderHistory() {
+  $('#app').innerHTML = shell('history', `<div class="loading-screen"><span class="spinner"></span><span>হিস্ট্রি লোড হচ্ছে…</span></div>`);
+  let d;
+  try { d = (await api('/bets?limit=200')).data; }
+  catch (e) { $('#view').innerHTML = `<div class="empty-state"><div class="big">📜</div><b>হিস্ট্রি লোড হয়নি</b>${esc(e.message)}</div>`; return; }
+  const s = d.stats;
+  const cats = d.categories || [];
+  const view = `
+    <div class="page-head"><div><h1>📜 বেট হিস্ট্রি <span class="muted" style="font-size:15px;font-weight:500">Bet / Play History</span></h1><p>আপনার সব ডেমো রাউন্ড, বেট ও জেতার হিসাব।</p></div></div>
+    <div class="stat-grid mb-2">
+      <div class="stat-card" style="--accent:#7c5cff"><span class="icon">🎲</span><div class="label">মোট রাউন্ড</div><div class="value">${fmtNum(s.rounds)}</div><div class="foot">Total rounds played</div></div>
+      <div class="stat-card" style="--accent:#22d3ee"><span class="icon">💵</span><div class="label">মোট বেট</div><div class="value">${fmtMoney(s.totalBet)}</div><div class="foot">Total wagered</div></div>
+      <div class="stat-card" style="--accent:#22c55e"><span class="icon">🏆</span><div class="label">মোট উইন</div><div class="value">${fmtMoney(s.totalWin)}</div><div class="foot">Total won</div></div>
+      <div class="stat-card" style="--accent:#f5b942"><span class="icon">📈</span><div class="label">নেট ফলাফল</div><div class="value ${s.totalWin - s.totalBet >= 0 ? 'green' : 'red'}">${s.totalWin - s.totalBet >= 0 ? '+' : '−'}${fmtMoney(Math.abs(s.totalWin - s.totalBet))}</div><div class="foot">Win − Bet (house GGR ${fmtMoney(s.ggr)})</div></div>
+    </div>
+    <div class="card">
+      <div class="panel-head"><h3>রাউন্ড তালিকা</h3><div class="chip-scroll" id="histCats">
+        <button class="chip active" data-hcat="all">সব</button>
+        ${cats.filter((c) => c.id !== 'all').map((c) => `<button class="chip" data-hcat="${c.id}">${c.icon} ${esc(c.label)}</button>`).join('')}
+      </div></div>
+      <div class="table-wrap"><table class="table" id="betsTable">
+        <thead><tr><th>সময়</th><th>গেম</th><th>ক্যাটাগরি</th><th class="text-right">বেট</th><th class="text-right">উইন</th><th class="text-right">মাল্টিপ্লায়ার</th><th class="text-right">নেট</th></tr></thead>
+        <tbody></tbody>
+      </table></div>
+      <div class="small muted mt-1" id="betsFoot"></div>
+    </div>`;
+  $('#app').innerHTML = shell('history', view);
+
+  const draw = (cat) => {
+    const rows = d.bets.filter((b) => cat === 'all' || b.category === cat);
+    const tb = $('#betsTable tbody');
+    if (!rows.length) { tb.innerHTML = `<tr><td colspan="7" class="empty">এই ক্যাটাগরিতে কোনো রাউন্ড নেই। লবিতে গিয়ে খেলে দেখুন!</td></tr>`; }
+    else {
+      tb.innerHTML = rows.slice(0, 120).map((b) => {
+        const c = catLabel(b.category);
+        const net = b.winAmount - b.betAmount;
+        return `<tr>
+          <td class="nowrap muted">${esc(fmtDate(b.createdAt))}</td>
+          <td><div style="font-weight:700">${esc(b.gameName)}</div><div class="muted small">${esc(b.provider)} · ${esc(b.roundId)}</div></td>
+          <td class="nowrap">${c.icon} ${esc(c.label)}</td>
+          <td class="text-right nowrap">${fmtMoney(b.betAmount)}</td>
+          <td class="text-right nowrap ${b.winAmount > 0 ? 'green' : 'muted'}">${b.winAmount > 0 ? fmtMoney(b.winAmount) : '—'}</td>
+          <td class="text-right nowrap">${b.multiplier > 0 ? `<span class="badge badge-gold">${b.multiplier}x</span>` : '<span class="muted">—</span>'}</td>
+          <td class="text-right nowrap ${net >= 0 ? 'green' : 'red'}" style="font-weight:700">${net >= 0 ? '+' : '−'}${fmtMoney(Math.abs(net))}</td>
+        </tr>`;
+      }).join('');
+    }
+    $('#betsFoot').textContent = `${rows.length} টি রাউন্ড দেখানো হচ্ছে (সর্বোচ্চ ১২০টি) · সব ডেটা ডেমো`;
+  };
+  draw('all');
+  $$('#histCats .chip').forEach((b) => b.addEventListener('click', () => {
+    $$('#histCats .chip').forEach((x) => x.classList.toggle('active', x === b));
+    draw(b.dataset.hcat);
+  }));
+}
+
+/* ------------------------------ profile ------------------------------ */
+async function renderProfile() {
+  $('#app').innerHTML = shell('profile', `<div class="loading-screen"><span class="spinner"></span><span>প্রোফাইল লোড হচ্ছে…</span></div>`);
+  let d;
+  try { d = (await api('/profile')).data; }
+  catch (e) { $('#view').innerHTML = `<div class="empty-state"><div class="big">👤</div><b>প্রোফাইল লোড হয়নি</b>${esc(e.message)}</div>`; return; }
+  const p = d.player, s = d.stats;
+  const fav = d.favoriteCategory ? catLabel(d.favoriteCategory) : null;
+  const view = `
+    <div class="page-head"><div><h1>👤 প্রোফাইল <span class="muted" style="font-size:15px;font-weight:500">My Profile</span></h1><p>আপনার অ্যাকাউন্ট, টিয়ার ও খেলার সারসংক্ষেপ।</p></div></div>
+    <div class="profile-grid">
+      <div class="card profile-card">
+        <div class="avatar avatar-xl" style="background:${avatarBg(p.avatarHue)}">${esc(initials(p.name))}</div>
+        <h2>${esc(p.name)}</h2>
+        <div class="username">@${esc(p.username)}</div>
+        <div class="row" style="justify-content:center;gap:6px;margin-top:10px">
+          <span class="badge badge-gold">👑 ${esc(p.tier)}</span>
+          <span class="badge badge-green">● ${esc(p.status)}</span>
+          <span class="badge badge-cyan">KYC ${esc(p.kyc)}</span>
+        </div>
+        <div class="kv-list">
+          <div class="kv"><span>প্লেয়ার আইডি</span><b class="mono">${esc(p.id)}</b></div>
+          <div class="kv"><span>ইমেইল</span><b>${esc(p.email)}</b></div>
+          <div class="kv"><span>ফোন</span><b>${esc(p.phone)}</b></div>
+          <div class="kv"><span>যোগদান</span><b>${esc(fmtDate(p.joinedAt))}</b></div>
+          <div class="kv"><span>সর্বশেষ সক্রিয়</span><b>${esc(timeAgo(p.lastActiveAt))}</b></div>
+          <div class="kv"><span>প্রিয় ক্যাটাগরি</span><b>${fav ? `${fav.icon} ${esc(fav.label)}` : '—'}</b></div>
+        </div>
+        <button class="btn btn-danger btn-block mt-2" id="logoutBtn">🚪 লগআউট / Logout</button>
+      </div>
+      <div class="col gap-lg">
+        <div class="stat-grid">
+          <div class="stat-card" style="--accent:#f5b942"><div class="label">ব্যালেন্স</div><div class="value">${fmtMoney(p.balance)}</div><div class="foot">Demo wallet</div></div>
+          <div class="stat-card" style="--accent:#7c5cff"><div class="label">রাউন্ড</div><div class="value">${fmtNum(s.rounds)}</div><div class="foot">Total rounds</div></div>
+          <div class="stat-card" style="--accent:#22d3ee"><div class="label">মোট বেট</div><div class="value">${fmtMoney(s.totalBet)}</div><div class="foot">Wagered</div></div>
+          <div class="stat-card" style="--accent:#22c55e"><div class="label">মোট উইন</div><div class="value">${fmtMoney(s.totalWin)}</div><div class="foot">Won</div></div>
+        </div>
+        <div class="card">
+          <div class="card-title">💳 আর্থিক সারসংক্ষেপ <span class="sub">Financial summary</span></div>
+          <div class="kv-list">
+            <div class="kv"><span>মোট ডিপোজিট (completed)</span><b class="green">+${fmtMoney(s.deposits)}</b></div>
+            <div class="kv"><span>মোট উইথড্র (completed)</span><b class="red">−${fmtMoney(s.withdrawals)}</b></div>
+            <div class="kv"><span>পেন্ডিং উইথড্র</span><b class="gold">${fmtMoney(s.pendingWithdrawals)}</b></div>
+            <div class="kv"><span>নেট গেমিং ফলাফল</span><b class="${s.totalWin - s.totalBet >= 0 ? 'green' : 'red'}">${s.totalWin - s.totalBet >= 0 ? '+' : '−'}${fmtMoney(Math.abs(s.totalWin - s.totalBet))}</b></div>
+            <div class="kv"><span>হাউস GGR (ডেমো)</span><b>${fmtMoney(s.ggr)}</b></div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-title">🛡️ নিরাপত্তা ও সেশন</div>
+          <p class="muted small" style="margin:0 0 12px">এই সেশনটি <span class="mono">HttpOnly</span> কুকি ও Bearer টোকেন দিয়ে সুরক্ষিত। Agsoft secret key কখনো ব্রাউজারে পাঠানো হয় না — শুধু সার্ভারের <span class="mono">provider/agsoft.js</span> সেটি ব্যবহার করে।</p>
+          <div class="row wrap">
+            <a class="btn" href="#/wallet">👛 ওয়ালেট</a>
+            <a class="btn" href="#/promotions">🎁 প্রমোশন</a>
+            <a class="btn btn-ghost" href="/admin">🛠️ Admin panel</a>
+          </div>
+        </div>
+      </div>
+    </div>`;
+  $('#app').innerHTML = shell('profile', view);
+  $('#logoutBtn').addEventListener('click', async () => {
+    try { await api('/auth/logout', { method: 'POST' }); } catch { /* ignore */ }
+    state.token = null; state.user = null; localStorage.removeItem('ag_token');
+    toast('লগআউট সম্পন্ন', 'success');
+    navigate('#/login');
+  });
+}
+
+/* ------------------------------ promotions ------------------------------ */
+async function renderPromotions() {
+  $('#app').innerHTML = shell('promotions', `<div class="loading-screen"><span class="spinner"></span><span>প্রমোশন লোড হচ্ছে…</span></div>`);
+  let promos;
+  try { promos = (await api('/promotions')).data; }
+  catch (e) { $('#view').innerHTML = `<div class="empty-state"><div class="big">🎁</div><b>প্রমোশন লোড হয়নি</b>${esc(e.message)}</div>`; return; }
+  const view = `
+    <div class="page-head"><div><h1>🎁 প্রমোশন <span class="muted" style="font-size:15px;font-weight:500">Promotions & Bonuses</span></h1><p>ডেমো বোনাস অফার — ক্লেইম করলে ডেমো ব্যালেন্সে বোনাস যোগ হবে (সর্বোচ্চ ৳১,০০০ প্রতি অফার, ডেমো ক্যাপ)।</p></div></div>
+    <div class="promo-grid">
+      ${promos.map((p) => `<article class="promo-card" style="--g1:${esc(p.gradient?.[0] || '#7c5cff')}80">
+        <div>
+          <div class="row between"><span class="promo-icon">${esc(p.icon)}</span><span class="badge ${p.claimed ? 'badge-green' : 'badge-gold'}">${p.claimed ? '✓ CLAIMED' : 'ACTIVE'}</span></div>
+          <h3 class="mt-1">${esc(p.title)}</h3>
+          <div class="promo-bn">${esc(p.titleBn)}</div>
+          <p>${esc(p.desc)}</p>
+          <p class="muted" style="font-size:12px">${esc(p.descBn)}</p>
+        </div>
+        <div class="promo-meta">
+          <span class="badge badge-violet">বোনাস ${fmtMoney(p.bonus, 0)}</span>
+          <span class="badge">Wagering ${p.wagering}x</span>
+          <span class="badge badge-demo">DEMO</span>
+          <button class="btn ${p.claimed ? '' : 'btn-primary'} btn-sm" style="margin-left:auto" data-claim="${esc(p.id)}" ${p.claimed ? 'disabled' : ''}>${p.claimed ? 'Claimed' : '🎁 Claim bonus'}</button>
+        </div>
+      </article>`).join('')}
+    </div>
+    <div class="alert alert-demo mt-3"><span>🧪</span><div><strong>Demo promotions:</strong> সব অফার, বোনাস ও শর্ত ডেমো ডেটা। আসল প্রমোশন ক্যাম্পেইন Agsoft merchant admin (<span class="mono">${esc(state.meta?.nodeLabel || 'admin')}</span> সংক্রান্ত নয়) থেকে পরিচালিত হবে।</div></div>`;
+  $('#app').innerHTML = shell('promotions', view);
+  $$('[data-claim]').forEach((btn) => btn.addEventListener('click', async () => {
+    btn.disabled = true; btn.innerHTML = '<span class="spinner"></span>';
+    try {
+      const r = (await api(`/promotions/${btn.dataset.claim}/claim`, { method: 'POST' })).data;
+      toast(`বোনাস যোগ হয়েছে: ${fmtMoney(r.claim.amount)} (ডেমো)`, 'success');
+      updateBalanceChip(r.balance);
+      await renderPromotions();
+    } catch (e) { toast(e.message, 'error'); btn.disabled = false; btn.textContent = '🎁 Claim bonus'; }
+  }));
+}
+
+/* ------------------------------ render ------------------------------ */
+async function render() {
+  const route = parseHash();
+  state.route = route;
+  if (!state.meta) await loadMeta();
+
+  if (!state.token || !state.user) {
+    if (route.name !== 'login') { history.replaceState(null, '', '#/login'); }
+    renderLogin();
+    return;
+  }
+  if (route.name === 'login') { history.replaceState(null, '', '#/lobby'); return renderLobby(); }
+  try {
+    if (route.name === 'lobby') return await renderLobby();
+    if (route.name === 'provider') return await renderProvider(route.slug);
+    if (route.name === 'game') return await renderGame(route.id);
+    if (route.name === 'wallet') return await renderWallet();
+    if (route.name === 'history') return await renderHistory();
+    if (route.name === 'profile') return await renderProfile();
+    if (route.name === 'promotions') return await renderPromotions();
+    return await renderLobby();
+  } catch (e) {
+    if (e.status === 401) {
+      state.token = null; state.user = null; localStorage.removeItem('ag_token');
+      toast('সেশন শেষ — আবার লগইন করুন', 'error');
+      navigate('#/login');
+      return;
+    }
+    if (e.code === 'player_blocked') {
+      state.token = null; state.user = null; localStorage.removeItem('ag_token');
+      $('#app').innerHTML = `<div class="login-wrap"><section class="login-panel" style="grid-column:1/-1"><div class="login-card text-center"><div style="font-size:52px">🚫</div><h1>অ্যাকাউন্ট ব্লক করা হয়েছে</h1><p class="lead">আপনার অ্যাকাউন্টটি অ্যাডমিন কর্তৃক ব্লক করা হয়েছে। সহায়তার জন্য সাপোর্টে যোগাযোগ করুন।</p><a class="btn btn-primary btn-lg" href="#/login">← লগইন পেজে ফিরুন</a></div></section></div>`;
+      return;
+    }
+    toast(e.message || 'কিছু ভুল হয়েছে', 'error');
+    $('#view').innerHTML = `<div class="empty-state"><div class="big">⚠️</div><b>কিছু ভুল হয়েছে</b>${esc(e.message || '')}</div>`;
+  }
+}
+
+boot();

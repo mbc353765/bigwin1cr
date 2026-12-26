@@ -1,0 +1,33 @@
+{
+  "name": "BigWin1CR",
+  "short_name": "BigWin1CR",
+  "description": "BigWin1CR — slots, fish, live casino, table, crash and arcade games in one lobby.",
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "theme_color": "#070a14",
+  "background_color": "#070a14",
+  "lang": "bn",
+  "icons": [
+    {
+      "src": "/img/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/img/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/img/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

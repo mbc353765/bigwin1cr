@@ -1,0 +1,1527 @@
+/* BigWin1CR Admin — merchant/admin panel SPA (vanilla JS, hash router) */
+const $ = (sel, root = document) => root.querySelector(sel);
+const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
+
+const state = {
+  token: localStorage.getItem('ag_admin_token') || null,
+  adminRole: localStorage.getItem('ag_admin_role') || 'super',
+  section: 'dashboard',
+  meta: null,
+  dashboardDays: 14,
+  pending: { deposits: 0, withdrawals: 0 },
+  players: { search: '', status: 'all', page: 1 },
+  txns: { type: 'all', status: 'all', search: '', page: 1, from: '', to: '', method: 'all', minAmount: '', maxAmount: '' },
+  games: { search: '', category: 'all', status: 'all', provider: 'all', popular: 'all' },
+  ggr: { preset: '7d', from: '', to: '' },
+  audit: { search: '', actor: 'all', action: 'all', from: '', to: '', page: 1 },
+  reports: { from: '', to: '' },
+  settings: null,
+  passwordIsDefault: false,
+};
+const isSuper = () => state.adminRole !== 'operator';
+
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fmtMoney = (n, d = 2) => '৳' + Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
+const fmtNum = (n) => Number(n || 0).toLocaleString('en-US');
+const fmtDate = (iso) => { if (!iso) return '—'; const d = new Date(iso); return d.toLocaleString('en-GB', { day: '2-digit', month: 'short', year: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }); };
+const fmtDay = (iso) => { const d = new Date(iso); return d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short' }); };
+const initials = (name) => String(name || '?').split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
+const avatarBg = (hue) => `linear-gradient(135deg, hsl(${hue} 80% 58%), hsl(${(hue + 60) % 360} 80% 45%))`;
+const CAT_COLORS = { slots: '#7c5cff', fish: '#22d3ee', live: '#f43f5e', table: '#f5b942', crash: '#fb923c', arcade: '#22c55e' };
+const TXN_LABEL = { deposit: 'ডিপোজিট', withdrawal: 'উইথড্র', bet: 'বেট', win: 'উইন', bonus: 'বোনাস', adjustment: 'অ্যাডজাস্টমেন্ট' };
+const STATUS_BADGE = { completed: 'badge-green', pending: 'badge-amber', rejected: 'badge-red' };
+
+function toast(message, type = 'info') {
+  const el = document.createElement('div');
+  el.className = 'toast ' + (type === 'error' ? 'error' : type === 'success' ? 'success' : '');
+  el.textContent = message;
+  $('#toasts').appendChild(el);
+  setTimeout(() => { el.style.opacity = '0'; el.style.transition = 'opacity .25s'; setTimeout(() => el.remove(), 260); }, 3400);
+}
+
+function modal({ title, html, actions = [], wide = false }) {
+  const root = $('#modal-root');
+  root.innerHTML = `<div class="modal-backdrop" data-close="1"><div class="modal ${wide ? 'wide' : ''}" role="dialog" aria-modal="true">
+    <h3>${esc(title)}</h3><div class="modal-body">${html}</div>
+    <div class="modal-actions">${actions.map((a, i) => `<button class="btn ${a.cls || ''}" data-action="${i}">${esc(a.label)}</button>`).join('')}</div>
+  </div></div>`;
+  const close = () => { root.innerHTML = ''; };
+  $$('[data-action]', root).forEach((btn) => btn.addEventListener('click', async () => {
+    const a = actions[Number(btn.dataset.action)];
+    if (a?.onClick) { const keep = await a.onClick(btn, close); if (keep === false) return; }
+    close();
+  }));
+  root.querySelector('.modal-backdrop').addEventListener('click', (e) => { if (e.target.dataset.close) close(); });
+  return close;
+}
+
+async function api(path, { method = 'GET', body } = {}) {
+  const headers = {};
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  if (state.token) headers.Authorization = 'Bearer ' + state.token;
+  let res;
+  try { res = await fetch('/api' + path, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined, credentials: 'same-origin' }); }
+  catch { const e = new Error('নেটওয়ার্ক সমস্যা / Network error'); e.network = true; throw e; }
+  let json = null; try { json = await res.json(); } catch { /* ignore */ }
+  if (!res.ok || !json || json.ok === false) {
+    const err = new Error(json?.message || json?.error || `HTTP ${res.status}`);
+    err.status = res.status; err.code = json?.error; err.json = json;
+    throw err;
+  }
+  return json;
+}
+
+/* ------------------------------ charts (pure SVG) ------------------------------ */
+function niceMax(v) {
+  if (v <= 0) return 100;
+  const exp = Math.pow(10, Math.floor(Math.log10(v)));
+  const f = v / exp;
+  const nice = f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10;
+  return nice * exp;
+}
+function compact(n) {
+  const v = Number(n || 0);
+  if (Math.abs(v) >= 1e7) return (v / 1e7).toFixed(1).replace(/\.0$/, '') + 'Cr';
+  if (Math.abs(v) >= 1e5) return (v / 1e5).toFixed(1).replace(/\.0$/, '') + 'L';
+  if (Math.abs(v) >= 1000) return (v / 1000).toFixed(1).replace(/\.0$/, '') + 'k';
+  return String(Math.round(v));
+}
+
+function barChart(series, keys) {
+  const W = 720, H = 250, padL = 44, padR = 12, padT = 14, padB = 30;
+  const plotW = W - padL - padR, plotH = H - padT - padB;
+  const max = niceMax(Math.max(1, ...series.flatMap((r) => keys.map((k) => r[k.key] || 0))));
+  const groupW = plotW / Math.max(series.length, 1);
+  const barW = Math.max(3, Math.min(14, (groupW - 6) / keys.length));
+  const y = (v) => padT + plotH - (v / max) * plotH;
+  const grid = [0, 0.25, 0.5, 0.75, 1].map((t) => {
+    const gy = padT + plotH - t * plotH;
+    return `<line x1="${padL}" y1="${gy}" x2="${W - padR}" y2="${gy}" stroke="rgba(255,255,255,.07)" stroke-width="1" />
+      <text x="${padL - 8}" y="${gy + 3}" text-anchor="end">${compact(max * t)}</text>`;
+  }).join('');
+  const bars = series.map((r, i) => {
+    const gx = padL + i * groupW + (groupW - barW * keys.length - 2 * (keys.length - 1)) / 2;
+    const rects = keys.map((k, j) => {
+      const v = r[k.key] || 0;
+      const bh = Math.max(v > 0 ? 2 : 0, (v / max) * plotH);
+      const x = gx + j * (barW + 2);
+      return `<rect x="${x.toFixed(1)}" y="${(padT + plotH - bh).toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" rx="${Math.min(3, barW / 2)}" fill="${k.color}"><title>${esc(k.label)} ${fmtDay(r.date)}: ${fmtMoney(v, 0)}</title></rect>`;
+    }).join('');
+    const showLabel = series.length <= 16 || i % Math.ceil(series.length / 10) === 0;
+    return rects + (showLabel ? `<text x="${(padL + i * groupW + groupW / 2).toFixed(1)}" y="${H - 10}" text-anchor="middle">${fmtDay(r.date)}</text>` : '');
+  }).join('');
+  return `<svg class="chart-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="bar chart">${grid}${bars}</svg>`;
+}
+
+function areaChart(series, key, color = '#22c55e', label = '') {
+  const W = 720, H = 230, padL = 44, padR = 12, padT = 14, padB = 28;
+  const plotW = W - padL - padR, plotH = H - padT - padB;
+  const vals = series.map((r) => r[key] || 0);
+  const rawMax = Math.max(1, ...vals);
+  const rawMin = Math.min(0, ...vals);
+  const max = niceMax(rawMax);
+  const min = rawMin < 0 ? -niceMax(-rawMin) : 0;
+  const span = max - min || 1;
+  const x = (i) => padL + (series.length <= 1 ? plotW / 2 : (i / (series.length - 1)) * plotW);
+  const y = (v) => padT + plotH - ((v - min) / span) * plotH;
+  const grid = [0, 0.5, 1].map((t) => {
+    const v = min + t * span; const gy = y(v);
+    return `<line x1="${padL}" y1="${gy}" x2="${W - padR}" y2="${gy}" stroke="rgba(255,255,255,.07)" /><text x="${padL - 8}" y="${gy + 3}" text-anchor="end">${compact(v)}</text>`;
+  }).join('');
+  const pts = series.map((r, i) => [x(i), y(r[key] || 0)]);
+  const line = pts.map((p, i) => `${i ? 'L' : 'M'}${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' ');
+  const area = `${line} L${pts[pts.length - 1][0].toFixed(1)},${(padT + plotH).toFixed(1)} L${pts[0][0].toFixed(1)},${(padT + plotH).toFixed(1)} Z`;
+  const zeroY = y(Math.max(min, 0));
+  const dots = series.map((r, i) => `<circle cx="${x(i).toFixed(1)}" cy="${y(r[key] || 0).toFixed(1)}" r="3.2" fill="${color}" stroke="#0b1022" stroke-width="1.5"><title>${esc(label)} ${fmtDay(r.date)}: ${fmtMoney(r[key] || 0, 0)}</title></circle>`).join('');
+  const labels = series.map((r, i) => (series.length <= 16 || i % Math.ceil(series.length / 10) === 0) ? `<text x="${x(i).toFixed(1)}" y="${H - 8}" text-anchor="middle">${fmtDay(r.date)}</text>` : '').join('');
+  const gid = 'grad' + Math.random().toString(36).slice(2, 8);
+  return `<svg class="chart-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="area chart">
+    <defs><linearGradient id="${gid}" x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stop-color="${color}" stop-opacity=".38"/><stop offset="100%" stop-color="${color}" stop-opacity="0"/></linearGradient></defs>
+    ${grid}<line x1="${padL}" y1="${zeroY}" x2="${W - padR}" y2="${zeroY}" stroke="rgba(255,255,255,.18)" stroke-dasharray="4 4"/>
+    <path d="${area}" fill="url(#${gid})"/><path d="${line}" fill="none" stroke="${color}" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>${dots}${labels}</svg>`;
+}
+
+function donutChart(items, total) {
+  const R = 54, C = 2 * Math.PI * R;
+  let acc = 0;
+  const arcs = items.map((it) => {
+    const frac = total > 0 ? it.value / total : 0;
+    const dash = frac * C;
+    const seg = `<circle cx="70" cy="70" r="${R}" fill="none" stroke="${it.color}" stroke-width="18" stroke-dasharray="${dash.toFixed(2)} ${(C - dash).toFixed(2)}" stroke-dashoffset="${(-acc * C).toFixed(2)}" transform="rotate(-90 70 70)" stroke-linecap="butt"><title>${esc(it.label)}: ${fmtMoney(it.value, 0)} (${(frac * 100).toFixed(1)}%)</title></circle>`;
+    acc += frac;
+    return seg;
+  }).join('');
+  return `<svg viewBox="0 0 140 140" role="img" aria-label="donut chart"><circle cx="70" cy="70" r="${R}" fill="none" stroke="rgba(255,255,255,.07)" stroke-width="18"/>${arcs}
+    <text x="70" y="67" text-anchor="middle" fill="#eef2ff" font-size="15" font-weight="800" font-family="Inter,system-ui,sans-serif">${compact(total)}</text>
+    <text x="70" y="83" text-anchor="middle" fill="#8792b4" font-size="9" font-family="Inter,system-ui,sans-serif">TOTAL BETS</text></svg>`;
+}
+
+/* ------------------------------ shell ------------------------------ */
+const SECTIONS = [
+  { key: 'dashboard', label: 'ড্যাশবোর্ড', en: 'Dashboard', icon: '📊' },
+  { key: 'ggr', label: 'GGR অ্যানালিটিক্স', en: 'GGR', icon: '📈' },
+  { key: 'deposits', label: 'ডিপোজিট', en: 'Deposits', icon: '⬇️', pill: 'deposits' },
+  { key: 'withdrawals', label: 'উইথড্র', en: 'Withdrawals', icon: '⬆️', pill: 'withdrawals' },
+  { key: 'payments', label: 'পেমেন্ট মেথড', en: 'Payment Methods', icon: '💳' },
+  { key: 'approvals', label: 'অ্যাপ্রুভাল', en: 'Approvals', icon: '✅', pill: 'approvals' },
+  { key: 'players', label: 'প্লেয়ার', en: 'Players', icon: '👥' },
+  { key: 'transactions', label: 'সব ট্রানজেকশন', en: 'Transactions', icon: '🧾' },
+  { key: 'games', label: 'গেম ম্যানেজমেন্ট', en: 'Games', icon: '🎮' },
+  { key: 'promotions', label: 'প্রমোশন', en: 'Promotions', icon: '🎁' },
+  { key: 'announcements', label: 'ঘোষণা', en: 'Announcements', icon: '📣' },
+  { key: 'reports', label: 'রিপোর্ট', en: 'Reports', icon: '📊' },
+  { key: 'audit', label: 'অডিট লগ', en: 'Audit', icon: '📝' },
+  { key: 'settings', label: 'সেটিংস', en: 'Settings', icon: '⚙️' },
+];
+let pendingCount = 0;
+const pillValue = (kind) => kind === 'deposits' ? state.pending.deposits : kind === 'withdrawals' ? state.pending.withdrawals : pendingCount;
+
+function adminShell(active, title, content) {
+  return `
+  <div class="admin-shell">
+    <aside class="admin-side">
+      <a class="brand" href="#/dashboard"><span class="brand-mark">B</span><span>BigWin1CR Admin<small>Merchant Panel</small></span></a>
+      <div class="side-label">Menu</div>
+      ${SECTIONS.map((s) => `<a class="side-link ${active === s.key ? 'active' : ''}" href="#/${s.key}"><span class="ico">${s.icon}</span><span>${s.label} <span class="muted" style="font-weight:500;font-size:11px">${s.en}</span></span>${s.pill && pillValue(s.pill) > 0 ? `<span class="pill">${pillValue(s.pill)}</span>` : ''}</a>`).join('')}
+      <div class="side-foot">
+        <a class="side-link" href="/" target="_blank" rel="noopener"><span class="ico">🎮</span><span>Player Lobby ↗</span></a>
+        <button class="side-link" id="logoutBtn" style="width:100%;background:none;border:1px solid transparent;text-align:left"><span class="ico">🚪</span><span>লগআউট <span class="muted" style="font-weight:500;font-size:11px">Logout</span></span></button>
+      </div>
+    </aside>
+    <div class="admin-nav-backdrop" id="adminNavBackdrop"></div>
+    <div class="admin-main">
+      <div class="admin-mobile-nav" id="adminMobileNav">
+        ${SECTIONS.map((s) => `<a class="${active === s.key ? 'active' : ''}" href="#/${s.key}">${s.icon} ${s.en}${s.pill && pillValue(s.pill) > 0 ? ` (${pillValue(s.pill)})` : ''}</a>`).join('')}
+        <a href="/" target="_blank" rel="noopener">🎮 Lobby ↗</a>
+      </div>
+      <header class="admin-top">
+        <button class="admin-menu-btn btn btn-icon" id="mobileMenuBtn" type="button" aria-label="Menu" aria-expanded="false">☰</button>
+        <div class="grow"><div class="crumb">Admin / ${esc(title.en)}</div><h1>${esc(title.bn)} <span class="muted" style="font-size:13px;font-weight:500">${esc(title.en)}</span></h1></div>
+        <div class="admin-search" id="adminSearchWrap">
+          <input class="input" id="adminGlobalSearch" placeholder="🔍 Search players, txn id, games…" autocomplete="off" />
+          <div class="admin-search-results hidden" id="adminSearchResults"></div>
+        </div>
+        <span class="badge ${state.meta?.demoMode ? 'badge-demo' : 'badge-green'}">${state.meta?.demoMode ? 'DEMO DATA' : 'LIVE'}</span>
+        <span class="badge ${isSuper() ? 'badge-violet' : 'badge-cyan'}" title="Admin role">${isSuper() ? '🛡️ Super Admin' : '🧑‍💼 Operator'}</span>
+        <button class="btn btn-ghost btn-sm" id="topLogout">Logout</button>
+      </header>
+      <main class="admin-content" id="adminView">${content}</main>
+    </div>
+  </div>`;
+}
+
+function bindShell() {
+  const logout = async () => {
+    try { await api('/admin/logout', { method: 'POST' }).catch(() => {}); } catch { /* ignore */ }
+    try { await api('/auth/logout', { method: 'POST' }); } catch { /* ignore */ }
+    state.token = null; localStorage.removeItem('ag_admin_token'); localStorage.removeItem('ag_admin_role');
+    toast('অ্যাডমিন লগআউট সম্পন্ন', 'success');
+    navigate('#/login');
+  };
+  $('#logoutBtn')?.addEventListener('click', logout);
+  $('#topLogout')?.addEventListener('click', logout);
+
+  const menuBtn = $('#mobileMenuBtn');
+  const mobileNav = $('#adminMobileNav');
+  const backdrop = $('#adminNavBackdrop');
+  const closeMenu = () => {
+    mobileNav?.classList.remove('open');
+    backdrop?.classList.remove('open');
+    menuBtn?.setAttribute('aria-expanded', 'false');
+  };
+  menuBtn?.addEventListener('click', () => {
+    if (!mobileNav) return;
+    const open = !mobileNav.classList.contains('open');
+    mobileNav.classList.toggle('open', open);
+    backdrop?.classList.toggle('open', open);
+    menuBtn.setAttribute('aria-expanded', String(open));
+  });
+  backdrop?.addEventListener('click', closeMenu);
+  if (mobileNav) $$('a', mobileNav).forEach((a) => a.addEventListener('click', closeMenu));
+
+  // Global admin search (players, transactions, games)
+  const searchInput = $('#adminGlobalSearch');
+  const searchResults = $('#adminSearchResults');
+  if (searchInput && searchResults) {
+    let searchTimer;
+    const hide = () => searchResults.classList.add('hidden');
+    const renderResults = (d) => {
+      const parts = [];
+      if (d.players?.length) parts.push(`<div class="sr-group">Players</div>` + d.players.map((p) => `<button class="sr-item" data-open-player="${esc(p.id)}"><b>${esc(p.name)}</b><span class="muted small">@${esc(p.username)} · ${esc(p.id)}</span></button>`).join(''));
+      if (d.transactions?.length) parts.push(`<div class="sr-group">Transactions</div>` + d.transactions.map((t) => `<button class="sr-item" data-open-txn="${esc(t.id)}"><b>${esc(t.id)}</b><span class="muted small">${esc(TXN_LABEL[t.type] || t.type)} · ${fmtMoney(t.amount)} · ${esc(t.playerName)}</span></button>`).join(''));
+      if (d.games?.length) parts.push(`<div class="sr-group">Games</div>` + d.games.map((g) => `<button class="sr-item" data-open-game="${esc(g.id)}"><b>${esc(g.icon || '')} ${esc(g.name)}</b><span class="muted small">${esc(g.provider)} · ${esc(g.id)}</span></button>`).join(''));
+      searchResults.innerHTML = parts.length ? parts.join('') : '<div class="sr-empty muted small">কিছু পাওয়া যায়নি</div>';
+      searchResults.classList.remove('hidden');
+      $$('[data-open-player]', searchResults).forEach((b) => b.addEventListener('click', () => { hide(); openPlayerDetail(b.dataset.openPlayer); }));
+      $$('[data-open-txn]', searchResults).forEach((b) => b.addEventListener('click', () => { hide(); openTxnDetail(b.dataset.openTxn); }));
+      $$('[data-open-game]', searchResults).forEach((b) => b.addEventListener('click', () => { hide(); navigate('#/games'); setTimeout(() => openGameEdit(b.dataset.openGame), 500); }));
+    };
+    searchInput.addEventListener('input', () => {
+      clearTimeout(searchTimer);
+      const q = searchInput.value.trim();
+      if (!q) { hide(); return; }
+      searchTimer = setTimeout(async () => {
+        try { const r = await api('/admin/search?q=' + encodeURIComponent(q)); renderResults(r.data); }
+        catch { hide(); }
+      }, 220);
+    });
+    document.addEventListener('click', (e) => { if (!e.target.closest('#adminSearchWrap')) hide(); });
+  }
+}
+
+async function openTxnDetail(id) {
+  try {
+    const d = (await api('/admin/transactions/' + encodeURIComponent(id))).data;
+    const t = d.transaction;
+    const p = d.player;
+    const timeline = d.timeline || [];
+    const canAct = t.status === 'pending' && ['deposit', 'withdrawal'].includes(t.type) && (t.type === 'deposit' || isSuper());
+    modal({
+      wide: true, title: `🧾 ${t.id} · ${TXN_LABEL[t.type] || t.type}`,
+      html: `<div class="row wrap mb-2">
+          <span class="badge ${STATUS_BADGE[t.status] || ''}">${esc(t.status).toUpperCase()}</span>
+          <span class="badge badge-violet">${fmtMoney(t.amount)}</span>
+          <span class="badge">${esc(t.method || '—')}</span>
+          ${t.ref ? `<span class="badge mono">${esc(t.ref)}</span>` : ''}
+        </div>
+        <div class="kv-list mb-2">
+          <div class="kv"><span>Player</span><b>${esc(t.playerName)} · @${esc(t.playerUsername)}</b></div>
+          ${p ? `<div class="kv"><span>Player balance</span><b>${fmtMoney(p.balance)}</b></div>` : ''}
+          <div class="kv"><span>Created</span><b>${esc(fmtDate(t.createdAt))}</b></div>
+          <div class="kv"><span>Processed</span><b>${t.processedAt ? esc(fmtDate(t.processedAt)) + ' · ' + esc(t.processedBy || '') : '—'}</b></div>
+          <div class="kv"><span>Note</span><b>${esc(t.note || '—')}</b></div>
+        </div>
+        <div class="small muted mb-1">Status timeline</div>
+        <div class="txn-timeline">${timeline.map((x) => `<div class="tl-item tl-${esc(x.status)}"><span class="tl-dot"></span><div><b>${esc(String(x.status || '').toUpperCase())}</b> <span class="muted small">${esc(fmtDate(x.at))} · ${esc(x.by || '')}</span><div class="small">${esc(x.note || '')}</div></div></div>`).join('')}</div>`,
+      actions: [
+        { label: 'বন্ধ করুন', cls: 'btn-ghost' },
+        ...(canAct ? [{ label: '✓ Approve', cls: 'btn-success', onClick: async () => { await decideBulk([t.id], 'approve'); await render(); } }, { label: '✕ Reject', cls: 'btn-danger', onClick: async () => { await decideBulk([t.id], 'reject'); await render(); } }] : []),
+      ],
+    });
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+/* ------------------------------ login ------------------------------ */
+function renderLogin() {
+  const meta = state.meta || {};
+  $('#app').innerHTML = `
+  <div class="admin-login">
+    <div class="login-card">
+      <div class="brand" style="justify-content:center"><span class="brand-mark">B</span><span>BigWin1CR Admin<small>Merchant Panel</small></span></div>
+      <h1 style="text-align:center;margin:18px 0 6px;font-size:23px">🛡️ Admin Login</h1>
+      <p class="lead" style="text-align:center;margin:0 0 18px">অ্যাডমিন প্যানেলে প্রবেশ করতে পাসওয়ার্ড দিন। পাসওয়ার্ড <span class="mono">.env</span>-এর <span class="mono">ADMIN_PASSWORD</span> থেকে যাচাই হয়।</p>
+      ${meta.demoMode ? `<div class="alert alert-demo mb-2"><span>🧪</span><div><strong>Demo dataset:</strong> এই প্যানেলের সব সংখ্যা, প্লেয়ার ও ট্রানজেকশন ডেমো ডেটা — আসল Agsoft merchant ডেটা নয়।</div></div>` : ''}
+      <form id="adminLoginForm" class="col">
+        <div class="field"><label>Admin Password</label><input class="input" type="password" name="password" placeholder="••••••••" autocomplete="current-password" required autofocus /></div>
+        <button class="btn btn-violet btn-lg btn-block" type="submit" id="adminLoginBtn">প্রবেশ করুন / Sign in</button>
+      </form>
+      <div class="alert mt-2 small"><span>🛰️</span><div>Agsoft API node: <b>${esc(meta.nodeLabel || '—')}</b> · ${meta.live?.authVerified ? 'Live auth verified' : 'Live auth not verified — demo mode'}<br/><a href="/" style="color:var(--violet-2);font-weight:600">← Player lobby</a></div></div>
+    </div>
+  </div>`;
+  $('#adminLoginForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = $('#adminLoginBtn'); btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> যাচাই হচ্ছে…';
+    try {
+      const r = await api('/admin/login', { method: 'POST', body: { password: new FormData(e.target).get('password') || '' } });
+      state.token = r.token; localStorage.setItem('ag_admin_token', r.token);
+      state.adminRole = r.adminRole || 'super'; localStorage.setItem('ag_admin_role', state.adminRole);
+      state.passwordIsDefault = Boolean(r.passwordIsDefault);
+      toast('অ্যাডমিন লগইন সফল', 'success');
+      navigate('#/dashboard');
+    } catch (err) {
+      toast(err.message || 'Login failed', 'error');
+      btn.disabled = false; btn.textContent = 'প্রবেশ করুন / Sign in';
+    }
+  });
+}
+
+/* ------------------------------ dashboard ------------------------------ */
+async function refreshPending() {
+  try {
+    const r = await api('/admin/approvals');
+    pendingCount = r.data.totals.withdrawalCount + r.data.totals.depositCount;
+    state.pending = { deposits: r.data.totals.depositCount, withdrawals: r.data.totals.withdrawalCount };
+  } catch { /* ignore */ }
+}
+
+async function renderDashboard() {
+  const days = state.dashboardDays;
+  let d;
+  try { d = (await api(`/admin/dashboard?days=${days}`)).data; }
+  catch (e) { if (e.status === 401 || e.status === 403) return forceLogout(); throw e; }
+  pendingCount = d.totals.pendingWithdrawalsCount + d.totals.pendingDepositsCount;
+  const t = d.totals;
+  const catTotal = d.categoryShare.reduce((a, c) => a + c.bets, 0);
+  const donutItems = d.categoryShare.map((c) => ({ label: c.category, value: c.bets, color: CAT_COLORS[c.category] || '#7c5cff' }));
+
+  const content = `
+    ${state.passwordIsDefault || d.demoMode ? `<div class="alert ${state.passwordIsDefault ? 'alert-warn' : 'alert-demo'} mb-2"><span>${state.passwordIsDefault ? '⚠️' : '🧪'}</span><div>
+      ${state.passwordIsDefault ? '<strong>সতর্কতা:</strong> অ্যাডমিন পাসওয়ার্ড এখনো ডিফল্ট (<span class="mono">admin123</span>)। <span class="mono">.env</span>-এ <span class="mono">ADMIN_PASSWORD</span> বদলান।' : ''}
+      ${state.passwordIsDefault && d.demoMode ? '<br/>' : ''}
+      ${d.demoMode ? `<strong>Demo data:</strong> নিচের সব পরিসংখ্যান এই অ্যাপের ডেমো ডেটাসেট থেকে (${esc(fmtDate(d.generatedAt))} অনুযায়ী)। ফি রেট ${d.feeRate}% · wallet mode: ${esc(d.settings.walletMode)}।` : ''}
+    </div></div>` : ''}
+    <div class="row between wrap mb-2">
+      <div class="seg" id="daysSeg">${[7, 14, 30].map((x) => `<button data-days="${x}" class="${days === x ? 'active' : ''}">শেষ ${x} দিন</button>`).join('')}</div>
+      <div class="row wrap">
+        <button class="btn btn-sm" id="refreshBtn">🔄 রিফ্রেশ</button>
+        <a class="btn btn-sm btn-cyan" href="#/ggr">📈 GGR Analytics</a>
+        <a class="btn btn-sm btn-violet" href="#/approvals">✅ অ্যাপ্রুভাল ${pendingCount ? `(${pendingCount})` : ''}</a>
+      </div>
+    </div>
+    <div class="stat-grid mb-2">
+      <div class="stat-card" style="--accent:#7c5cff"><span class="icon">👥</span><div class="label">মোট প্লেয়ার · Users</div><div class="value">${fmtNum(t.players)}</div><div class="foot">${fmtNum(t.activePlayers)} active · ${fmtNum(t.blockedPlayers)} blocked · +${fmtNum(t.newPlayers)} new</div></div>
+      <div class="stat-card" style="--accent:#22c55e"><span class="icon">⬇️</span><div class="label">ডিপোজিট · Deposits</div><div class="value green">${fmtMoney(t.deposits)}</div><div class="foot">${fmtNum(t.rounds)} rounds in period · completed only</div></div>
+      <div class="stat-card" style="--accent:#f43f5e"><span class="icon">⬆️</span><div class="label">উইথড্র · Withdrawals</div><div class="value red">${fmtMoney(t.withdrawals)}</div><div class="foot">${t.pendingWithdrawalsCount} pending (${fmtMoney(t.pendingWithdrawalsAmount)})</div></div>
+      <div class="stat-card" style="--accent:#f5b942"><span class="icon">📈</span><div class="label">GGR (bet − win)</div><div class="value gold">${fmtMoney(t.ggr)}</div><div class="foot">Wagered ${fmtMoney(t.totalBet)} · won ${fmtMoney(t.totalWin)}</div></div>
+      <div class="stat-card" style="--accent:#22d3ee"><span class="icon">🏦</span><div class="label">ফি রেভিনিউ · Fee (${d.feeRate}%)</div><div class="value cyan">${fmtMoney(t.fee)}</div><div class="foot">${d.feeRate}% of positive daily GGR</div></div>
+      <div class="stat-card" style="--accent:#a78bfa"><span class="icon">💼</span><div class="label">ওয়ালেট লায়াবিলিটি</div><div class="value">${fmtMoney(t.walletLiability)}</div><div class="foot">Sum of all player balances (demo)</div></div>
+      <div class="stat-card" style="--accent:#fb923c"><span class="icon">⏳</span><div class="label">পেন্ডিং ডিপোজিট</div><div class="value">${fmtMoney(t.pendingDepositsAmount)}</div><div class="foot">${t.pendingDepositsCount} awaiting verification</div></div>
+      <div class="stat-card" style="--accent:#4ade80"><span class="icon">🎯</span><div class="label">রাউন্ড · Rounds</div><div class="value">${fmtNum(t.rounds)}</div><div class="foot">Avg bet ${fmtMoney(t.avgBet ?? (t.rounds ? t.totalBet / t.rounds : 0), 0)}</div></div>
+      <div class="stat-card" style="--accent:#a78bfa"><span class="icon">🧮</span><div class="label">NGR (after bonus)</div><div class="value violet">${fmtMoney(t.ngr ?? t.ggr)}</div><div class="foot">GGR − bonus ${fmtMoney(t.bonus || 0)}</div></div>
+      <div class="stat-card" style="--accent:#4ade80"><span class="icon">💵</span><div class="label">Net Cash Flow</div><div class="value ${(t.netCashFlow || 0) >= 0 ? 'green' : 'red'}">${fmtMoney(t.netCashFlow || 0)}</div><div class="foot">Deposits − withdrawals</div></div>
+      <div class="stat-card" style="--accent:#fb923c"><span class="icon">🎯</span><div class="label">Player Win Rate</div><div class="value">${t.playerWinRate ?? 0}%</div><div class="foot">Active players ${fmtNum(t.activePlayers || 0)} · avg bet ${fmtMoney(t.avgBet || 0, 0)}</div></div>
+    </div>
+    <div class="chart-grid mb-2">
+      <div class="chart-card">
+        <div class="chart-head"><div><h3>ডিপোজিট বনাম উইথড্র</h3><div class="sub">Daily completed deposits & withdrawals · last ${days} days</div></div>
+          <div class="chart-legend"><span><i style="background:#22c55e"></i>Deposits</span><span><i style="background:#f43f5e"></i>Withdrawals</span></div></div>
+        ${barChart(d.series, [{ key: 'deposits', color: '#22c55e', label: 'Deposit' }, { key: 'withdrawals', color: '#f43f5e', label: 'Withdrawal' }])}
+      </div>
+      <div class="chart-card">
+        <div class="chart-head"><div><h3>ক্যাটাগরি শেয়ার</h3><div class="sub">Bet volume by category</div></div></div>
+        <div class="donut-wrap">${donutChart(donutItems, catTotal)}
+          <div class="donut-legend">${d.categoryShare.map((c) => `<div class="dl"><i style="background:${CAT_COLORS[c.category] || '#7c5cff'}"></i><span>${esc(c.category)}</span><b>${((c.bets / (catTotal || 1)) * 100).toFixed(1)}%</b></div>`).join('')}</div>
+        </div>
+      </div>
+    </div>
+    <div class="chart-grid mb-2">
+      <div class="chart-card">
+        <div class="chart-head"><div><h3>GGR ও ফি ট্রেন্ড</h3><div class="sub">Daily gross gaming revenue (bet − win)</div></div>
+          <div class="chart-legend"><span><i style="background:#f5b942"></i>GGR</span></div></div>
+        ${areaChart(d.series, 'ggr', '#f5b942', 'GGR')}
+      </div>
+      <div class="chart-card">
+        <div class="chart-head"><div><h3>টপ গেম</h3><div class="sub">By wagered amount</div></div></div>
+        <div class="col gap-sm">
+          ${d.topGames.length ? d.topGames.slice(0, 6).map((g, i) => `<div class="row between" style="gap:8px"><div class="row" style="gap:8px;min-width:0"><span class="badge">${i + 1}</span><div style="min-width:0"><div style="font-weight:700;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(g.name)}</div><div class="muted small">${esc(g.provider)} · ${fmtNum(g.rounds)} rounds</div></div></div><div class="text-right nowrap"><div style="font-weight:800;font-size:13px">${fmtMoney(g.bets, 0)}</div><div class="small ${g.ggr >= 0 ? 'green' : 'red'}">GGR ${fmtMoney(g.ggr, 0)}</div></div></div>`).join('') : '<span class="muted small">কোনো ডেটা নেই</span>'}
+        </div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="panel-head"><h3>🧾 সর্বশেষ ট্রানজেকশন</h3><a class="btn btn-sm btn-ghost" href="#/transactions">সব দেখুন →</a></div>
+      <div class="table-wrap"><table class="table">
+        <thead><tr><th>ID</th><th>প্লেয়ার</th><th>টাইপ</th><th>মেথড</th><th class="text-right">পরিমাণ</th><th>স্ট্যাটাস</th><th>সময়</th></tr></thead>
+        <tbody>${d.recentTransactions.map(txnRowHtml).join('') || '<tr><td colspan="7" class="empty">কোনো ট্রানজেকশন নেই</td></tr>'}</tbody>
+      </table></div>
+    </div>
+    <div class="alert mt-2 small"><span>🛰️</span><div><strong>Agsoft live status:</strong> node <span class="mono">${esc(d.provider?.node || d.settings.node)}</span> · ${d.provider ? (d.provider.reachable ? `reachable (HTTP ${esc(d.provider.httpStatus)}), code <span class="mono">${esc(d.provider.code || '—')}</span>, auth ${d.provider.authVerified ? 'verified' : 'not verified'}` : 'unreachable') : 'not probed yet'} · checked ${esc(fmtDate(d.provider?.checkedAt))}</div></div>`;
+  $('#app').innerHTML = adminShell('dashboard', { bn: 'ড্যাশবোর্ড', en: 'Dashboard' }, content);
+  bindShell();
+  $$('#daysSeg button').forEach((b) => b.addEventListener('click', () => { state.dashboardDays = Number(b.dataset.days); render(); }));
+  $('#refreshBtn').addEventListener('click', () => render());
+}
+
+function txnRowHtml(t) {
+  return `<tr>
+    <td class="mono small nowrap">${esc(t.id)}<div class="muted" style="font-size:10.5px">${esc(t.ref || '')}</div></td>
+    <td><div style="font-weight:700">${esc(t.playerName || '—')}</div><div class="muted small">@${esc(t.playerUsername || '')}</div></td>
+    <td class="nowrap">${esc(TXN_LABEL[t.type] || t.type)}</td>
+    <td class="nowrap">${esc(t.method || '—')}</td>
+    <td class="text-right nowrap" style="font-weight:700">${fmtMoney(t.amount)}</td>
+    <td><span class="badge ${STATUS_BADGE[t.status] || ''}">${esc(t.status).toUpperCase()}</span></td>
+    <td class="muted nowrap small">${esc(fmtDate(t.createdAt))}</td>
+  </tr>`;
+}
+
+/* ------------------------------ players ------------------------------ */
+async function renderPlayers() {
+  const q = new URLSearchParams({ search: state.players.search, status: state.players.status, page: String(state.players.page), limit: '12' });
+  const d = (await api('/admin/players?' + q.toString())).data;
+  const content = `
+    <div class="toolbar">
+      <div class="search-box"><span class="icon">🔍</span><input class="input" id="playerSearch" placeholder="নাম, ইউজারনেম, ফোন বা আইডি দিয়ে খুঁজুন…" value="${esc(state.players.search)}" /></div>
+      <div class="seg" id="playerStatusSeg">
+        ${[['all', 'সব'], ['active', 'Active'], ['blocked', 'Blocked']].map(([v, l]) => `<button data-status="${v}" class="${state.players.status === v ? 'active' : ''}">${l}</button>`).join('')}
+      </div>
+      <span class="muted small">মোট ${fmtNum(d.total)} জন</span>
+      <a class="btn btn-sm btn-cyan" href="/api/admin/players/export.csv" target="_blank" rel="noopener">⬇️ Players CSV</a>
+    </div>
+    <div class="card">
+      <div class="table-wrap"><table class="table">
+        <thead><tr><th>প্লেয়ার</th><th>টিয়ার</th><th class="text-right">ব্যালেন্স</th><th class="text-right">ডিপোজিট</th><th class="text-right">উইথড্র</th><th class="text-right">মোট বেট</th><th>স্ট্যাটাস</th><th class="text-right">অ্যাকশন</th></tr></thead>
+        <tbody>${d.players.map((p) => `<tr>
+          <td><div class="row" style="gap:9px"><span class="avatar" style="width:32px;height:32px;border-radius:10px;font-size:11px;background:${avatarBg(p.avatarHue)}">${esc(initials(p.name))}</span><div><div style="font-weight:700">${esc(p.name)}</div><div class="muted small">@${esc(p.username)} · ${esc(p.id)}</div>${(p.tags || []).length ? `<div class="row wrap gap-sm" style="margin-top:3px">${p.tags.map((t) => `<span class="badge badge-cyan" style="font-size:9.5px;padding:1px 6px">${esc(t)}</span>`).join('')}</div>` : ''}</div></div></td>
+          <td><span class="badge badge-gold">${esc(p.tier)}</span></td>
+          <td class="text-right nowrap" style="font-weight:700">${fmtMoney(p.balance)}</td>
+          <td class="text-right nowrap green">${fmtMoney(p.deposits, 0)}</td>
+          <td class="text-right nowrap red">${fmtMoney(p.withdrawals, 0)}</td>
+          <td class="text-right nowrap">${fmtMoney(p.totalBet, 0)}</td>
+          <td><span class="badge ${p.status === 'active' ? 'badge-green' : 'badge-red'}">${p.status === 'active' ? '● ACTIVE' : '🚫 BLOCKED'}</span></td>
+          <td class="text-right nowrap">
+            <button class="btn btn-sm" data-view="${p.id}">বিস্তারিত</button>
+            <button class="btn btn-sm ${p.status === 'active' ? 'btn-danger' : 'btn-success'}" data-block="${p.id}" data-to="${p.status === 'active' ? 'block' : 'unblock'}">${p.status === 'active' ? 'Block' : 'Unblock'}</button>
+          </td></tr>`).join('') || '<tr><td colspan="8" class="empty">কোনো প্লেয়ার পাওয়া যায়নি</td></tr>'}</tbody>
+      </table></div>
+      <div class="pagination"><span>পেজ ${d.page} / ${d.pages}</span><div class="row"><button class="btn btn-sm" id="prevPage" ${d.page <= 1 ? 'disabled' : ''}>← আগের</button><button class="btn btn-sm" id="nextPage" ${d.page >= d.pages ? 'disabled' : ''}>পরের →</button></div></div>
+    </div>`;
+  $('#app').innerHTML = adminShell('players', { bn: 'প্লেয়ার ম্যানেজমেন্ট', en: 'Players' }, content);
+  bindShell();
+
+  let timer;
+  $('#playerSearch').addEventListener('input', (e) => {
+    clearTimeout(timer);
+    timer = setTimeout(() => { state.players.search = e.target.value.trim(); state.players.page = 1; render().then(() => { const i = $('#playerSearch'); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }); }, 300);
+  });
+  $$('#playerStatusSeg button').forEach((b) => b.addEventListener('click', () => { state.players.status = b.dataset.status; state.players.page = 1; render(); }));
+  $('#prevPage')?.addEventListener('click', () => { state.players.page = Math.max(1, state.players.page - 1); render(); });
+  $('#nextPage')?.addEventListener('click', () => { state.players.page += 1; render(); });
+
+  $$('[data-block]').forEach((btn) => btn.addEventListener('click', () => {
+    const toBlock = btn.dataset.to === 'block';
+    modal({
+      title: toBlock ? 'প্লেয়ার ব্লক করবেন?' : 'প্লেয়ার আনব্লক করবেন?',
+      html: `<p class="muted" style="margin:0">${toBlock ? 'ব্লক করলে এই প্লেয়ার আর লগইন বা খেলতে পারবে না (সেশন থাকলেও API রিকোয়েস্ট 403 হবে)।' : 'আনব্লক করলে প্লেয়ার আবার স্বাভাবিকভাবে লগইন ও খেলতে পারবে।'}</p>`,
+      actions: [
+        { label: 'বাতিল', cls: 'btn-ghost' },
+        { label: toBlock ? 'Block করুন' : 'Unblock করুন', cls: toBlock ? 'btn-danger' : 'btn-success', onClick: async () => {
+          try { await api(`/admin/players/${btn.dataset.block}/block`, { method: 'POST', body: { blocked: toBlock } }); toast(toBlock ? 'প্লেয়ার ব্লক করা হয়েছে' : 'প্লেয়ার আনব্লক করা হয়েছে', 'success'); await render(); }
+          catch (e) { toast(e.message, 'error'); }
+        } },
+      ],
+    });
+  }));
+
+  $$('[data-view]').forEach((btn) => btn.addEventListener('click', () => openPlayerDetail(btn.dataset.view)));
+}
+
+async function openPlayerDetail(id) {
+  try {
+    const p = (await api('/admin/players/' + encodeURIComponent(id))).data;
+    const pl = p.player;
+    const lim = pl.limits || {};
+    const html = `
+      <div class="row wrap mb-2">
+        <span class="badge badge-gold">${esc(pl.tier)}</span>
+        <span class="badge ${pl.status === 'active' ? 'badge-green' : 'badge-red'}">${esc(pl.status)}</span>
+        <span class="badge badge-cyan">KYC ${esc(pl.kyc)}</span>
+        <span class="badge">${esc(pl.id)}</span>
+        <span class="badge badge-violet">${fmtMoney(pl.balance)}</span>
+      </div>
+      <div class="report-cards" style="grid-template-columns:repeat(3,1fr)">
+        <div class="report-card"><div class="r-label">ব্যালেন্স</div><div class="r-val">${fmtMoney(pl.balance)}</div></div>
+        <div class="report-card"><div class="r-label">মোট বেট</div><div class="r-val">${fmtMoney(p.stats.totalBet, 0)}</div></div>
+        <div class="report-card"><div class="r-label">মোট উইন</div><div class="r-val">${fmtMoney(p.stats.totalWin, 0)}</div></div>
+      </div>
+      <div class="kv-list mb-2">
+        <div class="kv"><span>ইমেইল / ফোন</span><b>${esc(pl.email)} · ${esc(pl.phone)}</b></div>
+        <div class="kv"><span>যোগদান / সর্বশেষ সক্রিয়</span><b>${esc(fmtDate(pl.joinedAt))} · ${esc(fmtDate(pl.lastActiveAt))}</b></div>
+        <div class="kv"><span>ডিপোজিট / উইথড্র / পেন্ডিং</span><b>${fmtMoney(p.stats.deposits)} / ${fmtMoney(p.stats.withdrawals)} / ${fmtMoney(p.stats.pendingWithdrawals)}</b></div>
+        <div class="kv"><span>রাউন্ড / GGR</span><b>${fmtNum(p.stats.rounds)} · ${fmtMoney(p.stats.ggr)}</b></div>
+      </div>
+      <div class="approval-grid">
+        <div class="card tight">
+          <div class="panel-head"><h3 style="font-size:13.5px">🎚️ Per-player limits</h3></div>
+          <form id="playerLimitsForm" class="col gap-sm">
+            <div class="row wrap" style="gap:8px">
+              <div class="field grow"><label>Min Deposit</label><input class="input" type="number" name="minDeposit" min="0" value="${esc(lim.minDeposit ?? 100)}" /></div>
+              <div class="field grow"><label>Max Deposit</label><input class="input" type="number" name="maxDeposit" min="0" value="${esc(lim.maxDeposit ?? 500000)}" /></div>
+            </div>
+            <div class="row wrap" style="gap:8px">
+              <div class="field grow"><label>Min Withdraw</label><input class="input" type="number" name="minWithdraw" min="0" value="${esc(lim.minWithdraw ?? 100)}" /></div>
+              <div class="field grow"><label>Max Withdraw</label><input class="input" type="number" name="maxWithdraw" min="0" value="${esc(lim.maxWithdraw ?? 50000)}" /></div>
+            </div>
+            <div class="field"><label>Daily Withdraw Limit</label><input class="input" type="number" name="dailyWithdrawLimit" min="0" value="${esc(lim.dailyWithdrawLimit ?? 100000)}" /></div>
+            <button class="btn btn-sm btn-violet" type="submit">💾 Save limits</button>
+          </form>
+        </div>
+        <div class="card tight">
+          <div class="panel-head"><h3 style="font-size:13.5px">💰 Manual balance adjustment</h3></div>
+          <form id="playerAdjustForm" class="col gap-sm">
+            <div class="field"><label>Amount (+ credit / − debit)</label><input class="input" type="number" name="amount" step="1" placeholder="e.g. 500 or -200" required /></div>
+            <div class="field"><label>Reason (required, audit logged)</label><input class="input" name="reason" placeholder="e.g. Goodwill bonus / correction" required /></div>
+            <button class="btn btn-sm btn-primary" type="submit">Apply adjustment</button>
+          </form>
+        </div>
+      </div>
+      <div class="card tight mt-2">
+        <div class="panel-head"><h3 style="font-size:13.5px">🏷️ KYC, tags & notes</h3></div>
+        <form id="playerMetaForm" class="col gap-sm">
+          <div class="row wrap" style="gap:8px">
+            <div class="field grow"><label>KYC status</label><select class="select" name="kyc">${['pending', 'verified', 'rejected'].map((k) => `<option value="${k}" ${pl.kyc === k ? 'selected' : ''}>${k}</option>`).join('')}</select></div>
+            <div class="field grow"><label>Tags (comma separated)</label><input class="input" name="tags" value="${esc((pl.tags || []).join(', '))}" placeholder="vip, high-roller" /></div>
+          </div>
+          <div class="field"><label>Add note</label><input class="input" name="note" placeholder="Internal admin note…" /></div>
+          <button class="btn btn-sm btn-violet" type="submit">💾 Save KYC / tags / note</button>
+        </form>
+        <div class="col gap-sm mt-2">
+          ${(pl.notes || []).length ? pl.notes.map((n) => `<div class="row between" style="gap:8px;padding:6px 0;border-bottom:1px solid var(--line)"><div><div class="small">${esc(n.text)}</div><div class="muted" style="font-size:10.5px">${esc(fmtDate(n.at))} · ${esc(n.by)}</div></div><button class="btn btn-sm btn-ghost" data-del-note="${esc(n.id)}">✕</button></div>`).join('') : '<span class="muted small">কোনো নোট নেই</span>'}
+        </div>
+      </div>
+      <div class="small muted mb-1 mt-2">সর্বশেষ ট্রানজেকশন (${p.transactions.length})</div>
+      <div class="table-wrap" style="max-height:180px;overflow:auto"><table class="table" style="min-width:420px"><tbody>${p.transactions.slice(0, 8).map((t) => `<tr><td class="mono small"><button class="link-btn" data-txn-detail="${esc(t.id)}">${esc(t.id)}</button></td><td>${esc(TXN_LABEL[t.type] || t.type)}</td><td class="text-right">${fmtMoney(t.amount)}</td><td><span class="badge ${STATUS_BADGE[t.status] || ''}">${esc(t.status)}</span></td><td class="muted small nowrap">${esc(fmtDate(t.createdAt))}</td></tr>`).join('') || '<tr><td class="empty">কোনো ট্রানজেকশন নেই</td></tr>'}</tbody></table></div>`;
+    const close = modal({ wide: true, title: `${pl.name} · @${pl.username}`, html, actions: [{ label: 'বন্ধ করুন', cls: 'btn-ghost' }] });
+    const refresh = async () => { close(); await openPlayerDetail(id); if (state.section === 'players') render(); };
+    $('#playerLimitsForm')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const limits = {};
+      for (const k of ['minDeposit', 'maxDeposit', 'minWithdraw', 'maxWithdraw', 'dailyWithdrawLimit']) limits[k] = Number(fd.get(k));
+      try { await api('/admin/players/' + id, { method: 'PATCH', body: { limits } }); toast('লিমিট সেভ হয়েছে', 'success'); await refresh(); }
+      catch (err) { toast(err.message, 'error'); }
+    });
+    $('#playerAdjustForm')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      try { const r = (await api('/admin/players/' + id + '/adjust', { method: 'POST', body: { amount: Number(fd.get('amount')), reason: fd.get('reason') } })).data; toast(`ব্যালেন্স অ্যাডজাস্টেড · নতুন ব্যালেন্স ${fmtMoney(r.balance)}`, 'success'); await refresh(); }
+      catch (err) { toast(err.message, 'error'); }
+    });
+    $('#playerMetaForm')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const body = { kyc: fd.get('kyc'), tags: String(fd.get('tags') || '').split(',').map((x) => x.trim()).filter(Boolean) };
+      if (String(fd.get('note') || '').trim()) body.note = fd.get('note');
+      try { await api('/admin/players/' + id, { method: 'PATCH', body }); toast('প্লেয়ার আপডেট হয়েছে', 'success'); await refresh(); }
+      catch (err) { toast(err.message, 'error'); }
+    });
+    $$('[data-del-note]').forEach((b) => b.addEventListener('click', async () => {
+      try { await api('/admin/players/' + id, { method: 'PATCH', body: { removeNoteId: b.dataset.delNote } }); await refresh(); }
+      catch (err) { toast(err.message, 'error'); }
+    }));
+    $$('[data-txn-detail]').forEach((b) => b.addEventListener('click', () => openTxnDetail(b.dataset.txnDetail)));
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+/* ------------------------------ transactions ------------------------------ */
+async function renderTransactions() {
+  const q = new URLSearchParams({ type: state.txns.type, status: state.txns.status, search: state.txns.search, page: String(state.txns.page), limit: '15', from: state.txns.from, to: state.txns.to });
+  const d = (await api('/admin/transactions?' + q.toString())).data;
+  const content = `
+    <div class="toolbar">
+      <div class="search-box"><span class="icon">🔍</span><input class="input" id="txnSearch" placeholder="ID, রেফ, প্লেয়ার বা মেথড…" value="${esc(state.txns.search)}" /></div>
+      <select class="select" id="txnType">${[['all', 'সব টাইপ'], ['deposit', 'ডিপোজিট'], ['withdrawal', 'উইথড্র'], ['bonus', 'বোনাস'], ['bet', 'বেট'], ['win', 'উইন']].map(([v, l]) => `<option value="${v}" ${state.txns.type === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
+      <select class="select" id="txnStatus">${[['all', 'সব স্ট্যাটাস'], ['pending', 'Pending'], ['completed', 'Completed'], ['rejected', 'Rejected']].map(([v, l]) => `<option value="${v}" ${state.txns.status === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
+      <input class="input" type="date" id="txnFrom" value="${esc(state.txns.from)}" title="From date" />
+      <input class="input" type="date" id="txnTo" value="${esc(state.txns.to)}" title="To date" />
+      <button class="btn btn-sm btn-ghost" id="txnClear">রিসেট</button>
+    </div>
+    <div class="row wrap mb-2">
+      <span class="badge badge-violet">ফলাফল: ${fmtNum(d.summary.count)} টি</span>
+      <span class="badge badge-green">ডিপোজিট ${fmtMoney(d.summary.deposits)}</span>
+      <span class="badge badge-red">উইথড্র ${fmtMoney(d.summary.withdrawals)}</span>
+      <span class="badge badge-amber">পেন্ডিং ${fmtNum(d.summary.pending)} টি</span>
+    </div>
+    <div class="card">
+      <div class="table-wrap"><table class="table">
+        <thead><tr><th>ID / REF</th><th>প্লেয়ার</th><th>টাইপ</th><th>মেথড / নোট</th><th class="text-right">পরিমাণ</th><th>স্ট্যাটাস</th><th>সময়</th><th class="text-right">অ্যাকশন</th></tr></thead>
+        <tbody>${d.transactions.map((t) => `<tr>
+          <td class="mono small nowrap">${esc(t.id)}<div class="muted" style="font-size:10.5px">${esc(t.ref || '')}</div></td>
+          <td><div style="font-weight:700">${esc(t.playerName)}</div><div class="muted small">@${esc(t.playerUsername)}</div></td>
+          <td class="nowrap">${esc(TXN_LABEL[t.type] || t.type)}</td>
+          <td><div>${esc(t.method || '—')}</div><div class="muted small">${esc(t.note || '')}</div></td>
+          <td class="text-right nowrap" style="font-weight:700">${fmtMoney(t.amount)}</td>
+          <td><span class="badge ${STATUS_BADGE[t.status] || ''}">${esc(t.status).toUpperCase()}</span></td>
+          <td class="muted nowrap small">${esc(fmtDate(t.createdAt))}</td>
+          <td class="text-right nowrap">${t.status === 'pending' && ['deposit', 'withdrawal'].includes(t.type) ? `<button class="btn btn-sm btn-success" data-approve="${esc(t.id)}">Approve</button> <button class="btn btn-sm btn-danger" data-reject="${esc(t.id)}">Reject</button>` : '<span class="muted small">—</span>'}</td>
+        </tr>`).join('') || '<tr><td colspan="8" class="empty">এই ফিল্টারে কোনো ট্রানজেকশন নেই</td></tr>'}</tbody>
+      </table></div>
+      <div class="pagination"><span>পেজ ${d.page} / ${d.pages} · মোট ${fmtNum(d.total)}</span><div class="row"><button class="btn btn-sm" id="prevPage" ${d.page <= 1 ? 'disabled' : ''}>← আগের</button><button class="btn btn-sm" id="nextPage" ${d.page >= d.pages ? 'disabled' : ''}>পরের →</button></div></div>
+    </div>`;
+  $('#app').innerHTML = adminShell('transactions', { bn: 'ট্রানজেকশন', en: 'Transactions' }, content);
+  bindShell();
+
+  let timer;
+  $('#txnSearch').addEventListener('input', (e) => { clearTimeout(timer); timer = setTimeout(() => { state.txns.search = e.target.value.trim(); state.txns.page = 1; render(); }, 320); });
+  $('#txnType').addEventListener('change', (e) => { state.txns.type = e.target.value; state.txns.page = 1; render(); });
+  $('#txnStatus').addEventListener('change', (e) => { state.txns.status = e.target.value; state.txns.page = 1; render(); });
+  $('#txnFrom').addEventListener('change', (e) => { state.txns.from = e.target.value; state.txns.page = 1; render(); });
+  $('#txnTo').addEventListener('change', (e) => { state.txns.to = e.target.value; state.txns.page = 1; render(); });
+  $('#txnClear').addEventListener('click', () => { state.txns = { type: 'all', status: 'all', search: '', page: 1, from: '', to: '' }; render(); });
+  $('#prevPage')?.addEventListener('click', () => { state.txns.page = Math.max(1, state.txns.page - 1); render(); });
+  $('#nextPage')?.addEventListener('click', () => { state.txns.page += 1; render(); });
+  bindDecisionButtons();
+}
+
+function bindDecisionButtons() {
+  $$('[data-approve]').forEach((btn) => btn.addEventListener('click', () => confirmDecision(btn.dataset.approve, true)));
+  $$('[data-reject]').forEach((btn) => btn.addEventListener('click', () => confirmDecision(btn.dataset.reject, false)));
+}
+
+function confirmDecision(id, approve) {
+  modal({
+    title: approve ? '✅ অনুমোদন করবেন?' : '❌ রিজেক্ট করবেন?',
+    html: `<p class="muted" style="margin:0 0 10px">ট্রানজেকশন <span class="mono">${esc(id)}</span> ${approve ? 'অনুমোদন করলে স্ট্যাটাস completed হবে এবং ডিপোজিট হলে প্লেয়ারের ব্যালেন্সে যোগ হবে (উইথড্রর ফান্ড আগেই হোল্ড করা আছে)।' : 'রিজেক্ট করলে উইথড্রর হোল্ড করা ফান্ড প্লেয়ারের ব্যালেন্সে ফেরত যাবে।'}</p>
+    ${approve ? '' : `<div class="field"><label>রিজেক্টের কারণ (ঐচ্ছিক)</label><input class="input" id="rejectReason" placeholder="যেমন: ভুল তথ্য / KYC অসম্পূর্ণ" /></div>`}`,
+    actions: [
+      { label: 'বাতিল', cls: 'btn-ghost' },
+      { label: approve ? 'Approve করুন' : 'Reject করুন', cls: approve ? 'btn-success' : 'btn-danger', onClick: async () => {
+        const reason = approve ? '' : ($('#rejectReason')?.value || 'Rejected by admin');
+        try {
+          const r = (await api(`/admin/transactions/${id}/${approve ? 'approve' : 'reject'}`, { method: 'POST', body: approve ? {} : { reason } })).data;
+          toast(`${id} ${approve ? 'অনুমোদিত' : 'রিজেক্টেড'} · প্লেয়ার ব্যালেন্স ${fmtMoney(r.playerBalance)}`, 'success');
+          await refreshPending();
+          await render();
+        } catch (e) { toast(e.message, 'error'); }
+      } },
+    ],
+  });
+}
+
+/* ------------------------------ approvals ------------------------------ */
+async function renderApprovals() {
+  const d = (await api('/admin/approvals')).data;
+  pendingCount = d.totals.withdrawalCount + d.totals.depositCount;
+  const item = (t) => `<div class="queue-item">
+    <span class="txn-icon txn-${esc(t.type)}">${t.type === 'withdrawal' ? '⬆️' : '⬇️'}</span>
+    <div class="q-main">
+      <b>${fmtMoney(t.amount)}</b> <span class="muted small">· ${esc(t.method || '')}</span>
+      <div class="small">${esc(t.playerName)} <span class="muted">@${esc(t.playerUsername)} · ${esc(t.id)}</span></div>
+      <div class="muted" style="font-size:11.5px">${esc(fmtDate(t.createdAt))} · ${esc(t.note || '')}</div>
+    </div>
+    <div class="q-actions">
+      <button class="btn btn-sm btn-success" data-approve="${esc(t.id)}" ${t.type === 'withdrawal' && !isSuper() ? 'disabled title="Super admin only"' : ''}>✓ Approve</button>
+      <button class="btn btn-sm btn-danger" data-reject="${esc(t.id)}">✕ Reject</button>
+    </div>
+  </div>`;
+  const content = `
+    <div class="row wrap mb-2">
+      <span class="badge badge-red">উইথড্র পেন্ডিং: ${d.totals.withdrawalCount} টি · ${fmtMoney(d.totals.withdrawalAmount)}</span>
+      <span class="badge badge-green">ডিপোজিট পেন্ডিং: ${d.totals.depositCount} টি · ${fmtMoney(d.totals.depositAmount)}</span>
+    </div>
+    <div class="approval-grid">
+      <div class="card">
+        <div class="panel-head"><h3>⬆️ উইথড্র অ্যাপ্রুভাল কিউ</h3><span class="badge badge-amber">${d.totals.withdrawalCount}</span></div>
+        ${d.withdrawals.length ? d.withdrawals.map(item).join('') : '<div class="empty-state"><div class="big">🎉</div><b>কিউ খালি</b>কোনো পেন্ডিং উইথড্র নেই।</div>'}
+      </div>
+      <div class="card">
+        <div class="panel-head"><h3>⬇️ ডিপোজিট ভেরিফিকেশন</h3><span class="badge badge-amber">${d.totals.depositCount}</span></div>
+        ${d.deposits.length ? d.deposits.map(item).join('') : '<div class="empty-state"><div class="big">🎉</div><b>কিউ খালি</b>কোনো পেন্ডিং ডিপোজিট নেই।</div>'}
+      </div>
+    </div>
+    <div class="alert mt-2 small"><span>ℹ️</span><div>Approve/Reject করলে পরিবর্তন সঙ্গে সঙ্গে <span class="mono">data/store.json</span>-এ সেভ হয় — সার্ভার রিস্টার্ট করলেও থাকে। ব্লক করা প্লেয়ারের পেন্ডিং উইথড্র রিজেক্ট করলে টাকা তার ব্যালেন্সে ফেরত যাবে।</div></div>`;
+  $('#app').innerHTML = adminShell('approvals', { bn: 'অ্যাপ্রুভাল কিউ', en: 'Approvals' }, content);
+  bindShell();
+  bindDecisionButtons();
+}
+
+/* ------------------------------ games ------------------------------ */
+async function renderGames() {
+  const q = new URLSearchParams({ search: state.games.search, category: state.games.category, status: state.games.status, provider: state.games.provider, popular: state.games.popular });
+  const d = (await api('/admin/games?' + q.toString())).data;
+  const cats = d.categories || [];
+  const content = `
+    <div class="toolbar">
+      <div class="search-box"><span class="icon">🔍</span><input class="input" id="gameSearch" placeholder="গেম, প্রোভাইডার বা কোড…" value="${esc(state.games.search)}" /></div>
+      <select class="select" id="gameCat">${cats.map((c) => `<option value="${c.id}" ${state.games.category === c.id ? 'selected' : ''}>${c.icon} ${esc(c.label)}</option>`).join('')}</select>
+      <select class="select" id="gameProvider"><option value="all">সব প্রোভাইডার</option>${(d.providers || []).map((p) => `<option value="${esc(p)}" ${state.games.provider === p ? 'selected' : ''}>${esc(p)}</option>`).join('')}</select>
+      <div class="seg" id="gameStatusSeg">
+        ${[['all', 'সব'], ['enabled', 'Enabled'], ['disabled', 'Disabled']].map(([v, l]) => `<button data-status="${v}" class="${state.games.status === v ? 'active' : ''}">${l}</button>`).join('')}
+      </div>
+      <div class="seg" id="gamePopularSeg">
+        ${[['all', 'Popular: সব'], ['yes', '🔥 Popular'], ['no', 'Popular নয়']].map(([v, l]) => `<button data-popular="${v}" class="${state.games.popular === v ? 'active' : ''}">${l}</button>`).join('')}
+      </div>
+      <span class="muted small">${fmtNum(d.total)} টি গেম · মোট popular ${fmtNum(d.popularCount)} টি · তীর চিহ্ন দিয়ে লবির ক্রম বদলান</span>
+    </div>
+    <div class="card tight mb-2 game-bulk-bar">
+      <div class="row wrap" style="gap:8px">
+        <b class="small">Bulk action:</b>
+        <select class="select" id="bulkProvider" style="width:auto;min-width:120px"><option value="all">Provider: সব</option>${(d.providers || []).map((p) => `<option value="${esc(p)}">${esc(p)}</option>`).join('')}</select>
+        <select class="select" id="bulkCategory" style="width:auto;min-width:120px"><option value="all">Category: সব</option>${cats.filter((c) => c.id !== 'all').map((c) => `<option value="${esc(c.id)}">${c.icon} ${esc(c.label)}</option>`).join('')}</select>
+        <button class="btn btn-sm btn-success" data-bulk-game="enable">Enable</button>
+        <button class="btn btn-sm btn-danger" data-bulk-game="disable">Disable</button>
+        <button class="btn btn-sm btn-primary" data-bulk-game="popular">🔥 Popular</button>
+        <button class="btn btn-sm" data-bulk-game="unpopular">Popular নয়</button>
+        <button class="btn btn-sm btn-violet" data-bulk-game="feature-jili">🎯 Feature JILI</button>
+      </div>
+    </div>
+    <div class="alert alert-demo mb-2 small"><span>🔥</span><div><strong>Popular নিয়ন্ত্রণ:</strong> যে গেমে <b>Popular</b> সুইচ চালু থাকবে সেটি প্রোভাইডার পেজের (যেমন JILI) “Popular” সেকশনে সবার আগে দেখাবে এবং লবিতেও উপরে থাকবে। <b>Super Ace (g014)</b> ডিফল্টে enabled + popular + pinned first। <b>Disabled</b> গেম প্লেয়ারে দেখাবে না (যেমন Cai Shen Fishing)।</div></div>
+    <div class="card">
+      <div class="table-wrap"><table class="table">
+        <thead><tr><th>ক্রম</th><th>গেম</th><th>প্রোভাইডার</th><th>ক্যাটাগরি</th><th class="text-right">RTP</th><th class="text-right">রাউন্ড</th><th class="text-right">বেট</th><th class="text-right">উইন</th><th class="text-right">GGR</th><th class="text-right">Players</th><th>Popular</th><th>লবিতে দেখাবে</th><th class="text-right">সাজান</th><th class="text-right">Edit</th></tr></thead>
+        <tbody>${d.games.map((g, i) => `<tr>
+          <td class="mono small muted">#${g.sort}</td>
+          <td><div class="row" style="gap:9px"><span style="width:34px;height:34px;border-radius:10px;overflow:hidden;flex:none;display:inline-flex;align-items:center;justify-content:center;font-size:18px;background:linear-gradient(140deg,${esc(g.gradient?.[0] || '#7c5cff')},${esc(g.gradient?.[1] || '#1e1b4b')})">${g.image ? `<img src="${esc(g.image)}" alt="" style="width:100%;height:100%;object-fit:cover" onerror="this.remove()" />` : ''}</span><div><div style="font-weight:700">${esc(g.name)} ${g.badge ? `<span class="badge ${g.badge === 'HOT' ? 'badge-red' : g.badge === 'NEW' ? 'badge-green' : 'badge-gold'}" style="font-size:9.5px;padding:1px 6px">${esc(g.badge)}</span>` : ''}</div><div class="muted small">${esc(g.code)} · ${esc(g.id)} · ${esc(g.nameBn || '')}</div></div></div></td>
+          <td class="nowrap">${esc(g.provider)}</td>
+          <td class="nowrap">${esc(g.category)}</td>
+          <td class="text-right nowrap">${g.rtp}%<div class="muted" style="font-size:10px">${fmtNum(g.minBet)}–${fmtNum(g.maxBet)}</div></td>
+          <td class="text-right nowrap">${fmtNum(g.stats.rounds)}</td>
+          <td class="text-right nowrap">${fmtMoney(g.stats.bets, 0)}</td>
+          <td class="text-right nowrap">${fmtMoney(g.stats.wins, 0)}</td>
+          <td class="text-right nowrap ${g.stats.ggr >= 0 ? 'green' : 'red'}">${fmtMoney(g.stats.ggr, 0)}</td>
+          <td class="text-right nowrap">${fmtNum(g.stats.players || 0)}</td>
+          <td><label class="switch"><input type="checkbox" data-popular-toggle="${esc(g.id)}" ${g.popular ? 'checked' : ''} /><span class="track"></span><span class="${g.popular ? 'gold' : 'muted'}">${g.popular ? '🔥 Popular' : '—'}</span></label>${g.provider === 'JILI' ? `<div class="small muted" style="margin-top:2px">JILI featured: ${g.popular ? '✅' : '—'}</div>` : ''}</td>
+          <td><label class="switch"><input type="checkbox" data-toggle="${esc(g.id)}" ${g.enabled ? 'checked' : ''} /><span class="track"></span><span class="${g.enabled ? '' : 'muted'}">${g.enabled ? 'Enabled' : 'Disabled'}</span></label></td>
+          <td class="text-right nowrap"><span class="sort-btns"><button data-move="${esc(g.id)}" data-dir="up" ${i === 0 ? 'disabled' : ''} title="উপরে">▲</button><button data-move="${esc(g.id)}" data-dir="top" ${i === 0 ? 'disabled' : ''} title="Move to top">⤒</button><button data-move="${esc(g.id)}" data-dir="down" ${i === d.games.length - 1 ? 'disabled' : ''} title="নিচে">▼</button></span></td>
+          <td class="text-right nowrap"><button class="btn btn-sm" data-edit-game="${esc(g.id)}">✏️ Edit</button>${g.provider === 'JILI' ? `<button class="btn btn-sm ${g.popular ? 'btn-primary' : ''}" data-feature-jili="${esc(g.id)}" data-on="${g.popular ? '0' : '1'}" title="Feature on JILI page">🎯</button>` : ''}</td>
+        </tr>`).join('') || '<tr><td colspan="14" class="empty">কোনো গেম পাওয়া যায়নি</td></tr>'}</tbody>
+      </table></div>
+    </div>
+    <div class="alert mt-2 small"><span>ℹ️</span><div>Disable করা গেম প্লেয়ার লবিতে দেখা যায় না এবং লঞ্চ/স্পিন API 403 দেয়। Enable/Disable, Popular ও ক্রম পরিবর্তন <span class="mono">data/store.json</span>-এ সংরক্ষিত হয় — রিস্টার্ট করলেও থাকে।</div></div>`;
+  $('#app').innerHTML = adminShell('games', { bn: 'গেম ম্যানেজমেন্ট', en: 'Games' }, content);
+  bindShell();
+
+  let timer;
+  $('#gameSearch').addEventListener('input', (e) => { clearTimeout(timer); timer = setTimeout(() => { state.games.search = e.target.value.trim(); render().then(() => { const i = $('#gameSearch'); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }); }, 300); });
+  $('#gameCat').addEventListener('change', (e) => { state.games.category = e.target.value; render(); });
+  $('#gameProvider').addEventListener('change', (e) => { state.games.provider = e.target.value; render(); });
+  $$('#gameStatusSeg button').forEach((b) => b.addEventListener('click', () => { state.games.status = b.dataset.status; render(); }));
+  $$('#gamePopularSeg button').forEach((b) => b.addEventListener('click', () => { state.games.popular = b.dataset.popular; render(); }));
+  $$('[data-toggle]').forEach((cb) => cb.addEventListener('change', async () => {
+    const id = cb.dataset.toggle;
+    cb.disabled = true;
+    try {
+      const r = (await api('/admin/games/' + id, { method: 'PATCH', body: { enabled: cb.checked } })).data;
+      toast(`${r.name} ${r.enabled ? 'লবিতে চালু হয়েছে' : 'লবি থেকে বন্ধ হয়েছে'}`, 'success');
+      await render();
+    } catch (e) { toast(e.message, 'error'); cb.checked = !cb.checked; cb.disabled = false; }
+  }));
+  $$('[data-popular-toggle]').forEach((cb) => cb.addEventListener('change', async () => {
+    const id = cb.dataset.popularToggle;
+    cb.disabled = true;
+    try {
+      const r = (await api('/admin/games/' + id, { method: 'PATCH', body: { popular: cb.checked } })).data;
+      toast(`${r.name} ${r.popular ? 'Popular সেকশনে যোগ হয়েছে' : 'Popular থেকে বাদ গেছে'}`, 'success');
+      await render();
+    } catch (e) { toast(e.message, 'error'); cb.checked = !cb.checked; cb.disabled = false; }
+  }));
+  $$('[data-move]').forEach((b) => b.addEventListener('click', async () => {
+    b.disabled = true;
+    try { await api(`/admin/games/${b.dataset.move}/move`, { method: 'POST', body: { direction: b.dataset.dir } }); await render(); }
+    catch (e) { toast(e.message, 'error'); b.disabled = false; }
+  }));
+  $$('[data-edit-game]').forEach((b) => b.addEventListener('click', () => openGameEdit(b.dataset.editGame, d)));
+  $$('[data-feature-jili]').forEach((b) => b.addEventListener('click', async () => {
+    b.disabled = true;
+    try { await api('/admin/games/' + b.dataset.featureJili, { method: 'PATCH', body: { featuredJili: b.dataset.on === '1' } }); toast('JILI featured আপডেট হয়েছে', 'success'); await render(); }
+    catch (e) { toast(e.message, 'error'); b.disabled = false; }
+  }));
+  $$('[data-bulk-game]').forEach((b) => b.addEventListener('click', async () => {
+    const provider = $('#bulkProvider')?.value || 'all';
+    const category = $('#bulkCategory')?.value || 'all';
+    if (provider === 'all' && category === 'all') return toast('Provider বা Category সিলেক্ট করুন', 'error');
+    if (!confirm(`${provider !== 'all' ? 'Provider ' + provider : ''}${category !== 'all' ? ' Category ' + category : ''} এর সব গেমে "${b.dataset.bulkGame}" প্রয়োগ করবেন?`)) return;
+    try {
+      const r = (await api('/admin/games/bulk', { method: 'POST', body: { action: b.dataset.bulkGame, provider, category } })).data;
+      toast(`${r.changed} টি গেম আপডেট হয়েছে`, 'success'); await render();
+    } catch (e) { toast(e.message, 'error'); }
+  }));
+}
+
+const GAME_THUMBS = ['/img/game-tiger.png', '/img/game-candy.png', '/img/game-olympus.png', '/img/game-fish.png', '/img/game-roulette.png', '/img/game-crash.png', '/img/game-plinko.png', '/img/game-dragon.png', '/img/game-cards.png', '/img/hero-banner.png', '/img/cat-slots.jpg', '/img/cat-fish.jpg', '/img/cat-live.jpg', '/img/cat-table.jpg', '/img/cat-crash.jpg', '/img/cat-arcade.jpg'];
+
+async function openGameEdit(id, preloaded = null) {
+  try {
+    let g = (preloaded?.games || []).find((x) => x.id === id);
+    if (!g) {
+      const d = (await api('/admin/games?search=' + encodeURIComponent(id))).data;
+      g = d.games.find((x) => x.id === id) || d.games[0];
+    }
+    if (!g) return toast('গেম পাওয়া যায়নি', 'error');
+    const cats = (preloaded?.categories || [{ id: 'slots', label: 'Slots' }, { id: 'fish', label: 'Fish' }, { id: 'live', label: 'Live Casino' }, { id: 'table', label: 'Table' }, { id: 'crash', label: 'Crash' }, { id: 'arcade', label: 'Arcade' }]).filter((c) => c.id !== 'all');
+    const provs = preloaded?.providers || ['JILI', 'PGSoft', 'Pragmatic', 'BG'];
+    const html = `<form id="gameEditForm" class="col">
+      <div class="row wrap">
+        <div class="field grow"><label>Name</label><input class="input" name="name" value="${esc(g.name)}" required ${g.name === 'Super Ace' ? 'disabled' : ''} /></div>
+        <div class="field grow"><label>Name (বাংলা)</label><input class="input" name="nameBn" value="${esc(g.nameBn || '')}" /></div>
+      </div>
+      <div class="row wrap">
+        <div class="field grow"><label>Provider</label><select class="select" name="provider">${provs.map((p) => `<option value="${esc(p)}" ${g.provider === p ? 'selected' : ''}>${esc(p)}</option>`).join('')}</select></div>
+        <div class="field grow"><label>Category</label><select class="select" name="category">${cats.map((c) => `<option value="${esc(c.id)}" ${g.category === c.id ? 'selected' : ''}>${esc(c.label)}</option>`).join('')}</select></div>
+        <div class="field" style="max-width:110px"><label>Sort order</label><input class="input" type="number" name="sort" value="${esc(g.sort)}" /></div>
+      </div>
+      <div class="row wrap">
+        <div class="field grow"><label>Min Bet (৳)</label><input class="input" type="number" name="minBet" min="1" value="${esc(g.minBet ?? 10)}" /></div>
+        <div class="field grow"><label>Max Bet (৳)</label><input class="input" type="number" name="maxBet" min="1" value="${esc(g.maxBet ?? 5000)}" /></div>
+        <div class="field grow"><label>RTP display (%)</label><input class="input" type="number" name="rtp" step="0.01" min="1" max="100" value="${esc(g.rtp)}" /></div>
+        <div class="field" style="max-width:90px"><label>Badge</label><input class="input" name="badge" value="${esc(g.badge || '')}" placeholder="HOT" /></div>
+        <div class="field" style="max-width:80px"><label>Icon</label><input class="input" name="icon" value="${esc(g.icon || '🎮')}" /></div>
+      </div>
+      <div class="field"><label>Thumbnail / artwork</label>
+        <div class="thumb-picker">
+          <label class="thumb-opt"><input type="radio" name="image" value="" ${!g.image ? 'checked' : ''} /><span class="thumb-none">Auto</span></label>
+          ${GAME_THUMBS.map((src) => `<label class="thumb-opt"><input type="radio" name="image" value="${esc(src)}" ${g.image === src ? 'checked' : ''} /><img src="${esc(src)}" alt="" /></label>`).join('')}
+        </div>
+      </div>
+      <div class="row wrap gap-lg">
+        <label class="switch"><input type="checkbox" name="enabled" ${g.enabled ? 'checked' : ''} /><span class="track"></span><span>Enabled (লবিতে দেখাবে)</span></label>
+        <label class="switch"><input type="checkbox" name="popular" ${g.popular ? 'checked' : ''} /><span class="track"></span><span>🔥 Popular</span></label>
+        ${g.provider === 'JILI' ? `<span class="badge badge-gold">🎯 Featured on JILI page = Popular</span>` : ''}
+      </div>
+      <div class="muted small">Stats: ${fmtNum(g.stats?.rounds || 0)} rounds · bet ${fmtMoney(g.stats?.bets || 0, 0)} · win ${fmtMoney(g.stats?.wins || 0, 0)} · GGR ${fmtMoney(g.stats?.ggr || 0, 0)} · ${fmtNum(g.stats?.players || 0)} players</div>
+      <div class="row wrap"><button class="btn btn-violet" type="submit">💾 Save game</button></div>
+    </form>`;
+    modal({ wide: true, title: `✏️ Edit ${g.icon || ''} ${g.name}`, html, actions: [{ label: 'বাতিল', cls: 'btn-ghost' }] });
+    $('#gameEditForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const body = {
+        nameBn: fd.get('nameBn'), provider: fd.get('provider'), category: fd.get('category'), sort: Number(fd.get('sort')),
+        minBet: Number(fd.get('minBet')), maxBet: Number(fd.get('maxBet')), rtp: Number(fd.get('rtp')), badge: fd.get('badge'), icon: fd.get('icon'),
+        image: fd.get('image') || '', enabled: fd.get('enabled') === 'on', popular: fd.get('popular') === 'on',
+      };
+      if (g.name !== 'Super Ace') body.name = fd.get('name');
+      try {
+        await api('/admin/games/' + g.id, { method: 'PATCH', body });
+        toast('গেম আপডেট হয়েছে', 'success');
+        $('#modal-root').innerHTML = '';
+        await render();
+      } catch (err) { toast(err.message, 'error'); }
+    });
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+/* ------------------------------ reports ------------------------------ */
+async function renderReports() {
+  const q = new URLSearchParams();
+  if (state.reports.from) q.set('from', state.reports.from);
+  if (state.reports.to) q.set('to', state.reports.to);
+  if (!state.reports.from && !state.reports.to) q.set('days', '14');
+  const d = (await api('/admin/reports?' + q.toString())).data;
+  const s = d.summary;
+  const content = `
+    <div class="toolbar">
+      <div class="field" style="gap:4px"><label class="small muted">From</label><input class="input" type="date" id="repFrom" value="${esc(state.reports.from)}" /></div>
+      <div class="field" style="gap:4px"><label class="small muted">To</label><input class="input" type="date" id="repTo" value="${esc(state.reports.to)}" /></div>
+      <button class="btn btn-sm btn-violet" id="repApply" style="align-self:flex-end">রিপোর্ট দেখুন</button>
+      <button class="btn btn-sm btn-ghost" id="repReset" style="align-self:flex-end">শেষ ১৪ দিন</button>
+      <a class="btn btn-sm btn-primary" id="repCsv" style="align-self:flex-end" href="/api/admin/reports/export.csv?${q.toString()}" target="_blank" rel="noopener">⬇️ CSV এক্সপোর্ট</a>
+    </div>
+    <div class="report-cards">
+      <div class="report-card"><div class="r-label">মোট বেট · Total wagered</div><div class="r-val">${fmtMoney(s.totalBet)}</div></div>
+      <div class="report-card"><div class="r-label">মোট উইন · Total won</div><div class="r-val">${fmtMoney(s.totalWin)}</div></div>
+      <div class="report-card"><div class="r-label">GGR (bet − win)</div><div class="r-val gold">${fmtMoney(s.ggr)}</div></div>
+      <div class="report-card"><div class="r-label">ফি রেভিনিউ (${s.feeRate}%)</div><div class="r-val cyan">${fmtMoney(s.fee)}</div></div>
+      <div class="report-card"><div class="r-label">ডিপোজিট / উইথড্র</div><div class="r-val">${fmtMoney(s.deposits, 0)} <span class="muted" style="font-size:14px">/</span> ${fmtMoney(s.withdrawals, 0)}</div></div>
+      <div class="report-card"><div class="r-label">রাউন্ড / অ্যাকটিভ প্লেয়ার / RTP</div><div class="r-val">${fmtNum(s.rounds)} <span class="muted" style="font-size:14px">·</span> ${fmtNum(s.activePlayers)} <span class="muted" style="font-size:14px">·</span> ${s.rtp}%</div></div>
+    </div>
+    <div class="chart-card mb-2">
+      <div class="chart-head"><div><h3>দৈনিক GGR</h3><div class="sub">${esc(fmtDay(d.range.from))} – ${esc(fmtDay(d.range.to))}</div></div><div class="chart-legend"><span><i style="background:#f5b942"></i>GGR</span></div></div>
+      ${d.daily.length ? areaChart(d.daily, 'ggr', '#f5b942', 'GGR') : '<div class="empty-state">এই সময়ে কোনো বেট ডেটা নেই</div>'}
+    </div>
+    <div class="approval-grid">
+      <div class="card">
+        <div class="panel-head"><h3>🎮 গেম ভিত্তিক রিপোর্ট</h3><span class="muted small">${d.byGame.length} গেম</span></div>
+        <div class="table-wrap" style="max-height:360px;overflow:auto"><table class="table" style="min-width:480px">
+          <thead><tr><th>গেম</th><th class="text-right">রাউন্ড</th><th class="text-right">বেট</th><th class="text-right">GGR</th><th class="text-right">ফি</th></tr></thead>
+          <tbody>${d.byGame.map((g) => `<tr><td style="font-weight:700">${esc(g.key)}</td><td class="text-right">${fmtNum(g.rounds)}</td><td class="text-right">${fmtMoney(g.bets, 0)}</td><td class="text-right ${g.ggr >= 0 ? 'green' : 'red'}">${fmtMoney(g.ggr, 0)}</td><td class="text-right">${fmtMoney(g.fee, 0)}</td></tr>`).join('') || '<tr><td colspan="5" class="empty">কোনো ডেটা নেই</td></tr>'}</tbody>
+        </table></div>
+      </div>
+      <div class="col gap-lg">
+        <div class="card">
+          <div class="panel-head"><h3>🏷️ প্রোভাইডার ভিত্তিক</h3></div>
+          <div class="table-wrap"><table class="table" style="min-width:360px">
+            <thead><tr><th>প্রোভাইডার</th><th class="text-right">রাউন্ড</th><th class="text-right">বেট</th><th class="text-right">GGR</th><th class="text-right">ফি</th></tr></thead>
+            <tbody>${d.byProvider.map((g) => `<tr><td style="font-weight:700">${esc(g.key)}</td><td class="text-right">${fmtNum(g.rounds)}</td><td class="text-right">${fmtMoney(g.bets, 0)}</td><td class="text-right ${g.ggr >= 0 ? 'green' : 'red'}">${fmtMoney(g.ggr, 0)}</td><td class="text-right">${fmtMoney(g.fee, 0)}</td></tr>`).join('') || '<tr><td colspan="5" class="empty">কোনো ডেটা নেই</td></tr>'}</tbody>
+          </table></div>
+        </div>
+        <div class="card">
+          <div class="panel-head"><h3>🗂️ ক্যাটাগরি ভিত্তিক</h3></div>
+          <div class="col gap-sm">
+            ${d.byCategory.map((c) => `<div class="row between"><div class="row" style="gap:8px"><i style="width:10px;height:10px;border-radius:3px;background:${CAT_COLORS[c.key] || '#7c5cff'};display:inline-block"></i><span style="font-weight:600">${esc(c.key)}</span><span class="muted small">${fmtNum(c.rounds)} rounds</span></div><div class="nowrap" style="font-weight:700">${fmtMoney(c.bets, 0)} <span class="muted" style="font-weight:500">· GGR ${fmtMoney(c.ggr, 0)}</span></div></div>`).join('') || '<span class="muted small">কোনো ডেটা নেই</span>'}
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="alert mt-2 small"><span>🧪</span><div>রিপোর্ট ডেমো ডেটাসেট থেকে হিসাব করা হয়। ফি = দিনভিত্তিক পজিটিভ GGR × ফি রেট (${s.feeRate}%)। CSV এক্সপোর্টে নির্বাচিত সময়ের সব ডেমো বেট থাকে।</div></div>`;
+  $('#app').innerHTML = adminShell('reports', { bn: 'রিপোর্ট', en: 'Reports' }, content);
+  bindShell();
+  $('#repApply').addEventListener('click', () => { state.reports.from = $('#repFrom').value; state.reports.to = $('#repTo').value; render(); });
+  $('#repReset').addEventListener('click', () => { state.reports = { from: '', to: '' }; render(); });
+}
+
+/* ------------------------------ settings ------------------------------ */
+async function renderSettings() {
+  const d = (await api('/admin/settings')).data;
+  state.settings = d;
+  const p = d.provider;
+  const content = `
+    ${!isSuper() ? `<div class="alert alert-warn mb-2"><span>🔒</span><div><strong>Operator role:</strong> সেটিংস পরিবর্তন, maintenance toggle, reset demo ও উইথড্র অনুমোদন শুধু Super Admin করতে পারবে। আপনি শুধু দেখতে পারবেন।</div></div>` : ''}
+    ${d.adminPasswordIsDefault ? `<div class="alert alert-warn mb-2"><span>⚠️</span><div><strong>ডিফল্ট অ্যাডমিন পাসওয়ার্ড:</strong> <span class="mono">ADMIN_PASSWORD</span> এখনো <span class="mono">admin123</span>। <span class="mono">.env</span>-এ বদলে সার্ভার রিস্টার্ট করুন।</div></div>` : ''}
+    ${d.demoMode ? `<div class="alert alert-demo mb-2"><span>🧪</span><div><strong>DEMO_MODE=true:</strong> সব প্লেয়ার, ব্যালেন্স, বেট ও ট্রানজেকশন ডেমো ডেটাসেটের। লাইভ Agsoft ডেটা নেই।</div></div>` : ''}
+    <div class="settings-grid">
+      <div class="card">
+        <div class="panel-head"><h3>🏢 Merchant Config</h3><span class="badge badge-violet">read-only (env)</span></div>
+        <div class="kv-row"><span>Merchant name</span><b>${esc(d.merchantName)}</b></div>
+        <div class="kv-row"><span>Merchant code (sn)</span><b class="mono">${esc(d.merchantCodeMasked)}</b></div>
+        <div class="kv-row"><span>API username</span><b class="mono">${esc(d.usernameMasked)}</b></div>
+        <div class="kv-row"><span>Secret key</span><b class="mono">${esc(d.secretKeyMasked)}</b> <span class="badge badge-green" style="margin-left:6px">masked</span></div>
+        <div class="kv-row"><span>Credentials loaded</span><b>${d.credentialsPresent ? '✅ হ্যাঁ (server-side only)' : '❌ নেই'}</b></div>
+        <div class="kv-row"><span>Content processing type</span><b class="mono">${esc(d.contentProcessingType)}</b></div>
+        <div class="kv-row"><span>Admin panel URL</span><b><a href="${esc(d.adminUrl)}" target="_blank" rel="noopener" style="color:var(--violet-2)">${esc(d.adminUrl || '—')} ↗</a></b></div>
+        <div class="kv-row"><span>Currency</span><b>${esc(d.currency)}</b></div>
+        <div class="kv-row"><span>State store</span><b class="mono">${esc(d.storeFile)}</b></div>
+        <p class="muted small mt-2" style="margin-bottom:0">🔒 Secret key কখনো API রেসপন্সে বা UI-তে পাঠানো হয় না — শুধু masked রূপ দেখানো হয়। সব Agsoft কল সার্ভারের <span class="mono">provider/agsoft.js</span> দিয়ে সাইন হয়।</p>
+      </div>
+      <div class="col gap-lg">
+        <div class="card">
+          <div class="panel-head"><h3>⚙️ Operational Settings</h3><span class="badge">data/store.json এ সেভ হয়</span></div>
+          <form id="settingsForm" class="col">
+            <div class="row wrap" style="gap:12px">
+              <div class="field grow"><label>ফি রেট / Fee rate (%)</label><input class="input" name="feeRate" type="number" step="0.01" min="0" max="30" value="${esc(d.feeRate)}" /></div>
+              <div class="field grow"><label>ওয়ালেট মোড / Wallet mode</label><select class="select" name="walletMode">
+                <option value="single" ${d.walletMode === 'single' ? 'selected' : ''}>Single wallet (একক ওয়ালেট)</option>
+                <option value="transfer" ${d.walletMode === 'transfer' ? 'selected' : ''}>Transfer wallet (ট্রান্সফার)</option>
+              </select></div>
+            </div>
+            <div class="field"><label>API নোড / API node selector</label>
+              <select class="select" name="node">${d.nodes.map((n) => `<option value="${n.key}" ${d.node === n.key ? 'selected' : ''}>${n.label} (${n.labelBn}) — ${esc(n.url)}</option>`).join('')}</select>
+              <span class="hint">ডিফল্ট: Asia. Asia/US নোড DNS রিজলভ না করলে অ্যাডাপ্টার transport error-এ পরের নোডে ফলব্যাক করে (AGSOFT_NODE_FALLBACK=true)।</span>
+            </div>
+            <div class="row wrap" style="gap:12px">
+              <div class="field grow"><label>সর্বনিম্ন ডিপোজিট (৳)</label><input class="input" name="minDeposit" type="number" min="10" step="10" value="${esc(d.minDeposit)}" /></div>
+              <div class="field grow"><label>সর্বোচ্চ উইথড্র (৳)</label><input class="input" name="maxWithdraw" type="number" min="10" step="100" value="${esc(d.maxWithdraw)}" /></div>
+            </div>
+            <label class="switch"><input type="checkbox" name="maintenance" ${d.maintenance ? 'checked' : ''} ${isSuper() ? '' : 'disabled'} /><span class="track"></span><span>🚧 Maintenance mode (প্লেয়ারদের জন্য maintenance page, API 503)</span></label>
+            <div class="field"><label>Maintenance message (ঐচ্ছিক)</label><input class="input" name="maintenanceMessage" value="${esc(d.maintenanceMessage || '')}" placeholder="আমরা শীঘ্রই ফিরে আসছি…" ${isSuper() ? '' : 'disabled'} /></div>
+            ${isSuper() ? `<div class="field"><label>Operator password (ঐচ্ছিক, খালি রাখলে অপরিবর্তিত)</label><input class="input" name="operatorPassword" type="password" autocomplete="new-password" placeholder="অন্তত ৬ অক্ষর" /></div>` : ''}
+            <button class="btn btn-violet" type="submit" id="saveSettings" ${isSuper() ? '' : 'disabled'}>💾 সেটিংস সেভ করুন</button>
+          </form>
+        </div>
+        <div class="card">
+          <div class="panel-head"><h3>🛰️ Agsoft Live API Status</h3><span class="badge ${p?.authVerified ? 'badge-green' : p?.reachable ? 'badge-amber' : 'badge-red'}">${p?.authVerified ? 'AUTH VERIFIED' : p?.reachable ? 'REACHABLE · AUTH UNVERIFIED' : p ? 'UNREACHABLE' : 'NOT PROBED'}</span></div>
+          <div class="kv-row"><span>Probed node / URL</span><b>${esc(p?.node || d.node)} · <span class="mono small">${esc(p?.nodeUrl || '')}</span></b></div>
+          <div class="kv-row"><span>Transport reachable</span><b>${p ? (p.reachable ? '✅ হ্যাঁ' : '❌ না') : '—'}</b></div>
+          <div class="kv-row"><span>HTTP status / business code</span><b>${esc(p?.httpStatus ?? '—')} / <span class="mono">${esc(p?.code ?? '—')}</span></b></div>
+          <div class="kv-row"><span>Response message</span><b>${esc(p?.msg || '—')}</b></div>
+          <div class="kv-row"><span>Signed auth verified</span><b>${p?.authVerified ? '✅ verified (C10000)' : '❌ যাচাই হয়নি'}</b></div>
+          <div class="kv-row"><span>Checked at</span><b>${esc(fmtDate(p?.checkedAt))}</b></div>
+          <div class="alert mt-2 small"><span>ℹ️</span><div>লাইভ রিকোয়েস্ট V5 নিয়মে সাইন হয়: <span class="mono">HMAC-SHA256(merchantCode + timestamp + nonce + "HmacSHA256" + body)</span>। বর্তমানে Agsoft <span class="mono">C10003 (invalid request header)</span> ফেরত দেয় — অর্থাৎ এই ক্রেডেনশিয়ালের জন্য প্রয়োজনীয় header configuration (যেমন <span class="mono">X-CONTENT-PROCESSING-TYPE</span>-এর সঠিক মান) Agsoft থেকে নিশ্চিত করতে হবে। ততক্ষণ DEMO_MODE=true।</div></div>
+          <div class="row wrap mt-2">
+            <button class="btn btn-cyan btn-sm" id="probeBtn">🔎 এখনই প্রোব করুন</button>
+            <button class="btn btn-danger btn-sm" id="resetDemoBtn" ${isSuper() ? '' : 'disabled title="Super admin only"'}>♻️ ডেমো ডেটা রিসেট</button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="card mt-2">
+      <div class="panel-head"><h3>📝 অ্যাডমিন অডিট লগ</h3><span class="muted small">সর্বশেষ ${d.audit.length} টি</span></div>
+      <div class="table-wrap"><table class="table" style="min-width:480px"><thead><tr><th>সময়</th><th>অ্যাক্টর</th><th>অ্যাকশন</th><th>বিবরণ</th></tr></thead>
+      <tbody>${d.audit.map((a) => `<tr><td class="muted small nowrap">${esc(fmtDate(a.at))}</td><td>${esc(a.actor)}</td><td><span class="badge badge-violet">${esc(a.action)}</span></td><td class="small">${esc(a.detail)}</td></tr>`).join('') || '<tr><td colspan="4" class="empty">কোনো লগ নেই</td></tr>'}</tbody></table></div>
+    </div>`;
+  $('#app').innerHTML = adminShell('settings', { bn: 'সেটিংস', en: 'Settings' }, content);
+  bindShell();
+
+  $('#settingsForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    const btn = $('#saveSettings'); btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> সেভ হচ্ছে…';
+    try {
+      const body = { feeRate: Number(fd.get('feeRate')), walletMode: fd.get('walletMode'), node: fd.get('node'), minDeposit: Number(fd.get('minDeposit')), maxWithdraw: Number(fd.get('maxWithdraw')), maintenance: fd.get('maintenance') === 'on', maintenanceMessage: fd.get('maintenanceMessage') || '' };
+      const opPw = fd.get('operatorPassword');
+      if (opPw) body.operatorPassword = opPw;
+      const r = (await api('/admin/settings', { method: 'PUT', body })).data;
+      toast(r.changed.length ? 'সেটিংস সেভ হয়েছে: ' + r.changed.join(', ') : 'কোনো পরিবর্তন নেই', 'success');
+      await loadMeta();
+      await render();
+    } catch (err) { toast(err.message, 'error'); btn.disabled = false; btn.textContent = '💾 সেটিংস সেভ করুন'; }
+  });
+  $('#probeBtn').addEventListener('click', async () => {
+    const btn = $('#probeBtn'); btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> প্রোব হচ্ছে…';
+    try {
+      const r = (await api('/admin/provider/probe', { method: 'POST' })).data;
+      toast(`প্রোব: node ${r.node} · reachable=${r.reachable} · code=${r.code || '—'} · authVerified=${r.authVerified}`, r.authVerified ? 'success' : 'info');
+      await loadMeta();
+      await render();
+    } catch (err) { toast(err.message, 'error'); btn.disabled = false; btn.textContent = '🔎 এখনই প্রোব করুন'; }
+  });
+  $('#resetDemoBtn').addEventListener('click', () => {
+    modal({
+      title: 'ডেমো ডেটা রিসেট করবেন?',
+      html: `<p class="muted" style="margin:0">সব প্লেয়ার, ব্যালেন্স, বেট, ট্রানজেকশন ও গেম সেটিংস ডিফল্ট ডেমো ডেটাসেটে ফিরে যাবে (সেটিংসের fee/node/walletMode আগের মতোই থাকবে)। এটি ফেরানো যাবে না।</p>`,
+      actions: [
+        { label: 'বাতিল', cls: 'btn-ghost' },
+        { label: 'রিসেট করুন', cls: 'btn-danger', onClick: async () => {
+          try { await api('/admin/reset-demo', { method: 'POST', body: {} }); toast('ডেমো ডেটা রিসেট হয়েছে', 'success'); await refreshPending(); await render(); }
+          catch (e) { toast(e.message, 'error'); }
+        } },
+      ],
+    });
+  });
+}
+
+/* ------------------------------ ledger: deposits / withdrawals ------------------------------ */
+async function decideBulk(ids, action, reason = '') {
+  try {
+    const r = (await api('/admin/transactions/bulk', { method: 'POST', body: { ids, action, reason } })).data;
+    toast(`${action === 'approve' ? 'অনুমোদিত' : 'রিজেক্টেড'}: ${r.succeeded}/${r.requested}${r.failed ? ` · ${r.failed} ব্যর্থ` : ''}`, r.failed ? 'error' : 'success');
+    await refreshPending();
+    return r;
+  } catch (e) { toast(e.message, 'error'); throw e; }
+}
+
+async function renderLedger(kind) {
+  const isDeposit = kind === 'deposit';
+  const endpoint = isDeposit ? '/admin/deposits' : '/admin/withdrawals';
+  const f = isDeposit ? state.txns : state.txns;
+  const q = new URLSearchParams({
+    status: f.status, method: f.method || 'all', search: f.search, from: f.from, to: f.to,
+    minAmount: f.minAmount, maxAmount: f.maxAmount, page: String(f.page), limit: '20',
+  });
+  const d = (await api(endpoint + '?' + q.toString())).data;
+  const sm = d.summary;
+  const exportQs = new URLSearchParams({ status: f.status, method: f.method || 'all', search: f.search, from: f.from, to: f.to, minAmount: f.minAmount, maxAmount: f.maxAmount });
+  const title = isDeposit ? { bn: 'ডিপোজিট ম্যানেজমেন্ট', en: 'Deposits' } : { bn: 'উইথড্র ম্যানেজমেন্ট', en: 'Withdrawals' };
+  const canApprove = isDeposit || isSuper();
+  const content = `
+    ${!isDeposit && !isSuper() ? '<div class="alert alert-warn mb-2"><span>🔒</span><div><strong>Operator role:</strong> উইথড্র অনুমোদন শুধু Super Admin করতে পারবে। আপনি reject করতে পারবেন।</div></div>' : ''}
+    <div class="toolbar">
+      <div class="search-box"><span class="icon">🔍</span><input class="input" id="ledgerSearch" placeholder="Txn ID, ref, player, method…" value="${esc(f.search)}" /></div>
+      <select class="select" id="ledgerStatus">
+        ${[['all', 'সব স্ট্যাটাস'], ['pending', 'Pending'], ['completed', 'Completed'], ['rejected', 'Rejected']].map(([v, l]) => `<option value="${v}" ${f.status === v ? 'selected' : ''}>${l}</option>`).join('')}
+      </select>
+      <select class="select" id="ledgerMethod">
+        <option value="all">সব মেথড</option>
+        ${(d.methods || []).map((m) => `<option value="${esc(m)}" ${f.method === m ? 'selected' : ''}>${esc(m)}</option>`).join('')}
+      </select>
+      <input class="input" type="number" id="ledgerMin" placeholder="Min ৳" value="${esc(f.minAmount)}" style="max-width:110px" />
+      <input class="input" type="number" id="ledgerMax" placeholder="Max ৳" value="${esc(f.maxAmount)}" style="max-width:110px" />
+      <input class="input" type="date" id="ledgerFrom" value="${esc(f.from)}" title="From date" />
+      <input class="input" type="date" id="ledgerTo" value="${esc(f.to)}" title="To date" />
+      <button class="btn btn-sm btn-ghost" id="ledgerReset">রিসেট</button>
+      <a class="btn btn-sm btn-cyan" href="/api${endpoint}/export.csv?${exportQs.toString()}" target="_blank" rel="noopener">⬇️ CSV</a>
+    </div>
+    <div class="row wrap mb-2">
+      <span class="badge badge-violet">ফলাফল: ${fmtNum(sm.count)}</span>
+      <span class="badge badge-green">Completed: ${fmtNum(sm.completed)} · ${fmtMoney(sm.total)}</span>
+      <span class="badge badge-amber">Pending: ${fmtNum(sm.pending)} · ${fmtMoney(sm.pendingAmount)}</span>
+      <span class="badge badge-red">Rejected: ${fmtNum(sm.rejected)}</span>
+    </div>
+    <div class="card">
+      <div class="ledger-bulk-bar" id="ledgerBulkBar">
+        <label class="check-label"><input type="checkbox" id="ledgerSelectAll" /> Select all on page</label>
+        <span class="muted small" id="ledgerSelectedCount">0 selected</span>
+        <button class="btn btn-sm btn-success" id="bulkApproveBtn" ${canApprove ? '' : 'disabled title="Super admin only"'}>✓ Bulk Approve</button>
+        <button class="btn btn-sm btn-danger" id="bulkRejectBtn">✕ Bulk Reject</button>
+      </div>
+      <div class="table-wrap"><table class="table" id="ledgerTable">
+        <thead><tr><th style="width:34px"><input type="checkbox" id="ledgerHeadCheck" aria-label="Select all" /></th><th>ID / REF</th><th>প্লেয়ার</th><th>মেথড</th><th class="text-right">পরিমাণ</th><th>স্ট্যাটাস</th><th>সময়</th><th class="text-right">অ্যাকশন</th></tr></thead>
+        <tbody>${d.transactions.map((t) => `<tr>
+          <td>${t.status === 'pending' ? `<input type="checkbox" class="ledger-check" value="${esc(t.id)}" />` : ''}</td>
+          <td class="mono small nowrap"><button class="link-btn" data-txn-detail="${esc(t.id)}">${esc(t.id)}</button><div class="muted" style="font-size:10.5px">${esc(t.ref || '')}</div></td>
+          <td><div style="font-weight:700">${esc(t.playerName)}</div><div class="muted small">@${esc(t.playerUsername)} · ${esc(t.playerId)}</div></td>
+          <td class="nowrap">${esc(t.method || '—')}<div class="muted small">${esc(t.note || '')}</div></td>
+          <td class="text-right nowrap" style="font-weight:700">${fmtMoney(t.amount)}</td>
+          <td><span class="badge ${STATUS_BADGE[t.status] || ''}">${esc(t.status).toUpperCase()}</span></td>
+          <td class="muted nowrap small">${esc(fmtDate(t.createdAt))}</td>
+          <td class="text-right nowrap">
+            <button class="btn btn-sm" data-txn-detail="${esc(t.id)}">Details</button>
+            ${t.status === 'pending' ? `<button class="btn btn-sm btn-success" data-approve="${esc(t.id)}" ${canApprove ? '' : 'disabled'}>Approve</button> <button class="btn btn-sm btn-danger" data-reject="${esc(t.id)}">Reject</button>` : ''}
+          </td></tr>`).join('') || `<tr><td colspan="8" class="empty">এই ফিল্টারে কোনো ${isDeposit ? 'ডিপোজিট' : 'উইথড্র'} নেই</td></tr>`}</tbody>
+      </table></div>
+      <div class="pagination"><span>পেজ ${d.page} / ${d.pages} · মোট ${fmtNum(d.total)}</span><div class="row"><button class="btn btn-sm" id="prevPage" ${d.page <= 1 ? 'disabled' : ''}>← আগের</button><button class="btn btn-sm" id="nextPage" ${d.page >= d.pages ? 'disabled' : ''}>পরের →</button></div></div>
+    </div>`;
+  $('#app').innerHTML = adminShell(isDeposit ? 'deposits' : 'withdrawals', title, content);
+  bindShell();
+  const apply = (patch) => { Object.assign(state.txns, patch); state.txns.page = 1; render(); };
+  let timer;
+  $('#ledgerSearch').addEventListener('input', (e) => { clearTimeout(timer); timer = setTimeout(() => apply({ search: e.target.value.trim() }), 320); });
+  $('#ledgerStatus').addEventListener('change', (e) => apply({ status: e.target.value }));
+  $('#ledgerMethod').addEventListener('change', (e) => apply({ method: e.target.value }));
+  $('#ledgerMin').addEventListener('change', (e) => apply({ minAmount: e.target.value }));
+  $('#ledgerMax').addEventListener('change', (e) => apply({ maxAmount: e.target.value }));
+  $('#ledgerFrom').addEventListener('change', (e) => apply({ from: e.target.value }));
+  $('#ledgerTo').addEventListener('change', (e) => apply({ to: e.target.value }));
+  $('#ledgerReset').addEventListener('click', () => { state.txns = { ...state.txns, status: 'all', method: 'all', search: '', from: '', to: '', minAmount: '', maxAmount: '', page: 1 }; render(); });
+  $('#prevPage')?.addEventListener('click', () => { state.txns.page = Math.max(1, state.txns.page - 1); render(); });
+  $('#nextPage')?.addEventListener('click', () => { state.txns.page += 1; render(); });
+
+  const checks = () => $$('.ledger-check');
+  const updateBulk = () => {
+    const n = checks().filter((c) => c.checked).length;
+    $('#ledgerSelectedCount').textContent = `${n} selected`;
+    const all = checks();
+    if ($('#ledgerSelectAll')) $('#ledgerSelectAll').checked = all.length > 0 && n === all.length;
+  };
+  $('#ledgerSelectAll')?.addEventListener('change', (e) => { checks().forEach((c) => { c.checked = e.target.checked; }); updateBulk(); });
+  $('#ledgerHeadCheck')?.addEventListener('change', (e) => { checks().forEach((c) => { c.checked = e.target.checked; }); updateBulk(); });
+  checks().forEach((c) => c.addEventListener('change', updateBulk));
+  const selectedIds = () => checks().filter((c) => c.checked).map((c) => c.value);
+  $('#bulkApproveBtn')?.addEventListener('click', async () => {
+    const ids = selectedIds(); if (!ids.length) return toast('আগে ট্রানজেকশন সিলেক্ট করুন', 'error');
+    await decideBulk(ids, 'approve'); await render();
+  });
+  $('#bulkRejectBtn')?.addEventListener('click', () => {
+    const ids = selectedIds(); if (!ids.length) return toast('আগে ট্রানজেকশন সিলেক্ট করুন', 'error');
+    modal({
+      title: 'Bulk Reject করবেন?', html: `<p class="muted" style="margin:0 0 10px">${ids.length} টি pending ${isDeposit ? 'ডিপোজিট' : 'উইথড্র'} রিজেক্ট হবে। উইথড্র হলে হোল্ড করা ফান্ড প্লেয়ারের ব্যালেন্সে ফেরত যাবে।</p><div class="field"><label>কারণ (ঐচ্ছিক)</label><input class="input" id="bulkRejectReason" placeholder="Rejected by admin" /></div>`,
+      actions: [{ label: 'বাতিল', cls: 'btn-ghost' }, { label: `${ids.length} টি Reject করুন`, cls: 'btn-danger', onClick: async () => { await decideBulk(ids, 'reject', $('#bulkRejectReason')?.value || 'Rejected by admin'); await render(); } }],
+    });
+  });
+  $$('[data-txn-detail]').forEach((b) => b.addEventListener('click', () => openTxnDetail(b.dataset.txnDetail)));
+  $$('[data-approve]').forEach((btn) => btn.addEventListener('click', () => confirmDecision(btn.dataset.approve, true)));
+  $$('[data-reject]').forEach((btn) => btn.addEventListener('click', () => confirmDecision(btn.dataset.reject, false)));
+}
+
+/* ------------------------------ GGR analytics ------------------------------ */
+function hourlyChart(hourly) {
+  const W = 720, H = 220, padL = 44, padR = 12, padT = 14, padB = 28;
+  const plotW = W - padL - padR, plotH = H - padT - padB;
+  const max = niceMax(Math.max(1, ...hourly.map((h) => Math.max(h.bets, h.deposits, h.withdrawals))));
+  const groupW = plotW / 24;
+  const barW = Math.max(3, Math.min(10, (groupW - 4) / 2));
+  const y = (v) => padT + plotH - (v / max) * plotH;
+  const grid = [0, 0.5, 1].map((t) => { const gy = padT + plotH - t * plotH; return `<line x1="${padL}" y1="${gy}" x2="${W - padR}" y2="${gy}" stroke="rgba(255,255,255,.07)" /><text x="${padL - 8}" y="${gy + 3}" text-anchor="end">${compact(max * t)}</text>`; }).join('');
+  const bars = hourly.map((h, i) => {
+    const gx = padL + i * groupW + (groupW - barW * 2 - 2) / 2;
+    const bh = Math.max((h.bets / max) * plotH, h.bets > 0 ? 2 : 0);
+    const dh = Math.max((h.deposits / max) * plotH, h.deposits > 0 ? 2 : 0);
+    return `<rect x="${gx.toFixed(1)}" y="${(padT + plotH - bh).toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" rx="2" fill="#7c5cff"><title>${String(h.hour).padStart(2, '0')}:00 · Bets ${fmtMoney(h.bets, 0)} · GGR ${fmtMoney(h.ggr, 0)}</title></rect>
+      <rect x="${(gx + barW + 2).toFixed(1)}" y="${(padT + plotH - dh).toFixed(1)}" width="${barW.toFixed(1)}" height="${dh.toFixed(1)}" rx="2" fill="#22c55e"><title>${String(h.hour).padStart(2, '0')}:00 · Deposits ${fmtMoney(h.deposits, 0)}</title></rect>
+      ${i % 3 === 0 ? `<text x="${(padL + i * groupW + groupW / 2).toFixed(1)}" y="${H - 8}" text-anchor="middle">${String(h.hour).padStart(2, '0')}</text>` : ''}`;
+  }).join('');
+  return `<svg class="chart-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="hourly chart">${grid}${bars}</svg>`;
+}
+
+async function renderGGR() {
+  const g = state.ggr;
+  const q = new URLSearchParams();
+  if (g.preset === 'custom') { if (g.from) q.set('from', g.from); if (g.to) q.set('to', g.to); }
+  else if (g.preset === 'today') q.set('days', '1');
+  else if (g.preset === '7d') q.set('days', '7');
+  else if (g.preset === '30d') q.set('days', '30');
+  else q.set('days', '14');
+  const d = (await api('/admin/dashboard?' + q.toString())).data;
+  const t = d.totals;
+  const catTotal = d.categoryShare.reduce((a, c) => a + c.bets, 0);
+  const donutItems = d.categoryShare.map((c) => ({ label: c.category, value: c.bets, color: CAT_COLORS[c.category] || '#7c5cff' }));
+  const content = `
+    <div class="row between wrap mb-2">
+      <div class="seg" id="ggrPreset">
+        ${[['today', 'আজ / Today'], ['7d', '৭ দিন'], ['30d', '৩০ দিন'], ['custom', 'কাস্টম']].map(([v, l]) => `<button data-preset="${v}" class="${g.preset === v ? 'active' : ''}">${l}</button>`).join('')}
+      </div>
+      <div class="row wrap" id="ggrCustomRange" style="${g.preset === 'custom' ? '' : 'display:none'}">
+        <input class="input" type="date" id="ggrFrom" value="${esc(g.from)}" />
+        <input class="input" type="date" id="ggrTo" value="${esc(g.to)}" />
+        <button class="btn btn-sm btn-violet" id="ggrApply">দেখুন</button>
+      </div>
+    </div>
+    <div class="stat-grid mb-2">
+      <div class="stat-card" style="--accent:#f5b942"><span class="icon">📈</span><div class="label">GGR (bet − win)</div><div class="value gold">${fmtMoney(t.ggr)}</div><div class="foot">Wagered ${fmtMoney(t.totalBet)} · won ${fmtMoney(t.totalWin)}</div></div>
+      <div class="stat-card" style="--accent:#a78bfa"><span class="icon">🧮</span><div class="label">NGR (after bonus)</div><div class="value violet">${fmtMoney(t.ngr)}</div><div class="foot">GGR − bonus ${fmtMoney(t.bonus)}</div></div>
+      <div class="stat-card" style="--accent:#22d3ee"><span class="icon">🏦</span><div class="label">ফি রেভিনিউ · Fee (${d.feeRate}%)</div><div class="value cyan">${fmtMoney(t.fee)}</div><div class="foot">${d.feeRate}% of positive daily GGR</div></div>
+      <div class="stat-card" style="--accent:#22c55e"><span class="icon">⬇️</span><div class="label">ডিপোজিট</div><div class="value green">${fmtMoney(t.deposits)}</div><div class="foot">Completed deposits in range</div></div>
+      <div class="stat-card" style="--accent:#f43f5e"><span class="icon">⬆️</span><div class="label">উইথড্র</div><div class="value red">${fmtMoney(t.withdrawals)}</div><div class="foot">Completed withdrawals in range</div></div>
+      <div class="stat-card" style="--accent:#4ade80"><span class="icon">💵</span><div class="label">Net Cash Flow</div><div class="value ${t.netCashFlow >= 0 ? 'green' : 'red'}">${fmtMoney(t.netCashFlow)}</div><div class="foot">Deposits − withdrawals</div></div>
+      <div class="stat-card" style="--accent:#fb923c"><span class="icon">🎯</span><div class="label">Player Win Rate</div><div class="value">${t.playerWinRate}%</div><div class="foot">Win / bet · RTP ${t.rtp}%</div></div>
+      <div class="stat-card" style="--accent:#7c5cff"><span class="icon">👥</span><div class="label">Active Players / Avg Bet</div><div class="value">${fmtNum(t.activePlayers)} <span class="muted" style="font-size:14px">· ${fmtMoney(t.avgBet, 0)}</span></div><div class="foot">${fmtNum(t.rounds)} rounds · ${fmtNum(t.activeAccounts)} active accounts</div></div>
+    </div>
+    <div class="chart-grid mb-2">
+      <div class="chart-card">
+        <div class="chart-head"><div><h3>ডিপোজিট বনাম উইথড্র</h3><div class="sub">Daily deposits vs withdrawals</div></div><div class="chart-legend"><span><i style="background:#22c55e"></i>Deposits</span><span><i style="background:#f43f5e"></i>Withdrawals</span></div></div>
+        ${barChart(d.series, [{ key: 'deposits', color: '#22c55e', label: 'Deposit' }, { key: 'withdrawals', color: '#f43f5e', label: 'Withdrawal' }])}
+      </div>
+      <div class="chart-card">
+        <div class="chart-head"><div><h3>ক্যাটাগরি শেয়ার</h3><div class="sub">Bet volume by category</div></div></div>
+        <div class="donut-wrap">${donutChart(donutItems, catTotal)}
+          <div class="donut-legend">${d.categoryShare.map((c) => `<div class="dl"><i style="background:${CAT_COLORS[c.category] || '#7c5cff'}"></i><span>${esc(c.category)}</span><b>${((c.bets / (catTotal || 1)) * 100).toFixed(1)}%</b></div>`).join('')}</div>
+        </div>
+      </div>
+    </div>
+    <div class="chart-grid mb-2">
+      <div class="chart-card">
+        <div class="chart-head"><div><h3>GGR ও NGR ট্রেন্ড</h3><div class="sub">Daily gross gaming revenue (bet − win)</div></div><div class="chart-legend"><span><i style="background:#f5b942"></i>GGR</span></div></div>
+        ${areaChart(d.series, 'ggr', '#f5b942', 'GGR')}
+      </div>
+      <div class="chart-card">
+        <div class="chart-head"><div><h3>Hourly Activity (Dhaka)</h3><div class="sub">Bets vs deposits by hour</div></div><div class="chart-legend"><span><i style="background:#7c5cff"></i>Bets</span><span><i style="background:#22c55e"></i>Deposits</span></div></div>
+        ${hourlyChart(d.hourly)}
+      </div>
+    </div>
+    <div class="approval-grid mb-2">
+      <div class="card">
+        <div class="panel-head"><h3>🎮 Top Games by GGR</h3></div>
+        <div class="table-wrap"><table class="table" style="min-width:420px"><thead><tr><th>গেম</th><th>Provider</th><th class="text-right">Rounds</th><th class="text-right">Bet</th><th class="text-right">GGR</th><th class="text-right">Players</th></tr></thead>
+          <tbody>${d.topGamesByGgr.map((g) => `<tr><td style="font-weight:700">${esc(g.name)}</td><td class="nowrap">${esc(g.provider)}</td><td class="text-right">${fmtNum(g.rounds)}</td><td class="text-right">${fmtMoney(g.bets, 0)}</td><td class="text-right ${g.ggr >= 0 ? 'green' : 'red'}">${fmtMoney(g.ggr, 0)}</td><td class="text-right">${fmtNum(g.players)}</td></tr>`).join('') || '<tr><td colspan="6" class="empty">কোনো ডেটা নেই</td></tr>'}</tbody></table></div>
+      </div>
+      <div class="card">
+        <div class="panel-head"><h3>🏷️ Provider Breakdown</h3></div>
+        <div class="table-wrap"><table class="table" style="min-width:380px"><thead><tr><th>Provider</th><th class="text-right">Rounds</th><th class="text-right">Bet</th><th class="text-right">GGR</th><th class="text-right">Fee</th></tr></thead>
+          <tbody>${d.providers.map((p) => `<tr><td style="font-weight:700">${esc(p.provider)}</td><td class="text-right">${fmtNum(p.rounds)}</td><td class="text-right">${fmtMoney(p.bets, 0)}</td><td class="text-right ${p.ggr >= 0 ? 'green' : 'red'}">${fmtMoney(p.ggr, 0)}</td><td class="text-right">${fmtMoney(p.fee, 0)}</td></tr>`).join('') || '<tr><td colspan="5" class="empty">কোনো ডেটা নেই</td></tr>'}</tbody></table></div>
+      </div>
+    </div>
+    <div class="approval-grid">
+      <div class="card">
+        <div class="panel-head"><h3>📉 Top Players by Loss (house win)</h3></div>
+        ${d.topPlayersByLoss.length ? d.topPlayersByLoss.map((p) => `<div class="row between" style="padding:6px 0;border-bottom:1px solid var(--line)"><div><b>${esc(p.name)}</b> <span class="muted small">@${esc(p.username)}</span></div><div class="text-right nowrap"><b class="green">${fmtMoney(p.ggr, 0)}</b><div class="muted small">${fmtNum(p.rounds)} rounds</div></div></div>`).join('') : '<span class="muted small">কোনো ডেটা নেই</span>'}
+      </div>
+      <div class="card">
+        <div class="panel-head"><h3>🏆 Top Players by Win</h3></div>
+        ${d.topPlayersByWin.length ? d.topPlayersByWin.map((p) => `<div class="row between" style="padding:6px 0;border-bottom:1px solid var(--line)"><div><b>${esc(p.name)}</b> <span class="muted small">@${esc(p.username)}</span></div><div class="text-right nowrap"><b class="red">${fmtMoney(Math.abs(p.ggr), 0)}</b><div class="muted small">won ${fmtMoney(p.wins, 0)}</div></div></div>`).join('') : '<span class="muted small">কোনো ডেটা নেই</span>'}
+      </div>
+    </div>`;
+  $('#app').innerHTML = adminShell('ggr', { bn: 'GGR অ্যানালিটিক্স', en: 'GGR Analytics' }, content);
+  bindShell();
+  $$('#ggrPreset button').forEach((b) => b.addEventListener('click', () => { state.ggr.preset = b.dataset.preset; render(); }));
+  $('#ggrApply')?.addEventListener('click', () => { state.ggr.from = $('#ggrFrom').value; state.ggr.to = $('#ggrTo').value; render(); });
+}
+
+/* ------------------------------ announcements ------------------------------ */
+async function renderAnnouncements() {
+  const list = (await api('/admin/announcements')).data;
+  const content = `
+    <div class="card mb-2">
+      <div class="panel-head"><h3>📣 নতুন ঘোষণা / New broadcast banner</h3></div>
+      <form id="annForm" class="col">
+        <div class="field"><label>Message (English)</label><input class="input" name="message" placeholder="e.g. 🎉 Weekend Tournament is live!" required /></div>
+        <div class="field"><label>Message (বাংলা, ঐচ্ছিক)</label><input class="input" name="messageBn" placeholder="বাংলা ঘোষণা" /></div>
+        <div class="row wrap">
+          <div class="field grow"><label>Tone</label><select class="select" name="tone">${['gold', 'violet', 'cyan', 'green', 'red'].map((t) => `<option value="${t}">${t}</option>`).join('')}</select></div>
+          <label class="switch" style="align-self:flex-end;margin-bottom:8px"><input type="checkbox" name="active" checked /><span class="track"></span><span>Active</span></label>
+        </div>
+        <button class="btn btn-violet" type="submit">➕ Publish announcement</button>
+      </form>
+    </div>
+    <div class="col gap-sm">
+      ${list.map((a) => `<div class="card tight ann-row">
+        <div class="row between wrap">
+          <div class="grow" style="min-width:0">
+            <span class="badge ${a.active ? 'badge-green' : 'badge-red'}">${a.active ? 'ACTIVE' : 'HIDDEN'}</span>
+            <span class="badge badge-${esc(a.tone || 'gold')}">${esc(a.tone || 'gold')}</span>
+            <div style="font-weight:700;margin-top:6px">${esc(a.message)}</div>
+            ${a.messageBn ? `<div class="muted small">${esc(a.messageBn)}</div>` : ''}
+            <div class="muted small">${esc(a.id)} · ${esc(fmtDate(a.updatedAt || a.createdAt))} · by ${esc(a.createdBy || 'admin')}</div>
+          </div>
+          <div class="row wrap">
+            <button class="btn btn-sm ${a.active ? '' : 'btn-success'}" data-toggle-ann="${esc(a.id)}" data-active="${a.active ? '0' : '1'}">${a.active ? 'Hide' : 'Show'}</button>
+            <button class="btn btn-sm btn-danger" data-del-ann="${esc(a.id)}">Delete</button>
+          </div>
+        </div>
+      </div>`).join('') || '<div class="empty-state">কোনো ঘোষণা নেই</div>'}
+    </div>
+    <div class="alert mt-2 small"><span>ℹ️</span><div>Active ঘোষণাগুলো প্লেয়ার লবি ও প্রোভাইডার পেজে ব্যানার হিসেবে দেখা যায় (<span class="mono">/api/meta</span> এর মাধ্যমে)।</div></div>`;
+  $('#app').innerHTML = adminShell('announcements', { bn: 'ঘোষণা / Broadcast', en: 'Announcements' }, content);
+  bindShell();
+  $('#annForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    try {
+      await api('/admin/announcements', { method: 'POST', body: { message: fd.get('message'), messageBn: fd.get('messageBn'), tone: fd.get('tone'), active: fd.get('active') === 'on' } });
+      toast('ঘোষণা প্রকাশিত হয়েছে', 'success'); await loadMeta(); await render();
+    } catch (err) { toast(err.message, 'error'); }
+  });
+  $$('[data-toggle-ann]').forEach((b) => b.addEventListener('click', async () => {
+    try { await api('/admin/announcements/' + b.dataset.toggleAnn, { method: 'PATCH', body: { active: b.dataset.active === '1' } }); await loadMeta(); await render(); }
+    catch (err) { toast(err.message, 'error'); }
+  }));
+  $$('[data-del-ann]').forEach((b) => b.addEventListener('click', async () => {
+    if (!confirm('এই ঘোষণা মুছে ফেলবেন?')) return;
+    try { await api('/admin/announcements/' + b.dataset.delAnn, { method: 'DELETE' }); await loadMeta(); await render(); }
+    catch (err) { toast(err.message, 'error'); }
+  }));
+}
+
+/* ------------------------------ promotions CRUD ------------------------------ */
+function promoFormHtml(p = {}) {
+  const g = p.gradient || ['#8b5cf6', '#4c1d95'];
+  return `<form id="promoForm" class="col">
+    <div class="row wrap">
+      <div class="field grow"><label>Title (EN)</label><input class="input" name="title" value="${esc(p.title || '')}" required /></div>
+      <div class="field grow"><label>Title (BN)</label><input class="input" name="titleBn" value="${esc(p.titleBn || '')}" /></div>
+    </div>
+    <div class="field"><label>Description (EN)</label><input class="input" name="desc" value="${esc(p.desc || '')}" /></div>
+    <div class="field"><label>Description (BN)</label><input class="input" name="descBn" value="${esc(p.descBn || '')}" /></div>
+    <div class="row wrap">
+      <div class="field grow"><label>Bonus (৳)</label><input class="input" type="number" name="bonus" min="1" step="1" value="${esc(p.bonus || 500)}" required /></div>
+      <div class="field grow"><label>Wagering (x)</label><input class="input" type="number" name="wagering" min="0" step="1" value="${esc(p.wagering ?? 5)}" /></div>
+      <div class="field grow"><label>Type</label><input class="input" name="type" value="${esc(p.type || 'bonus')}" /></div>
+      <div class="field" style="max-width:90px"><label>Icon</label><input class="input" name="icon" value="${esc(p.icon || '🎁')}" /></div>
+    </div>
+    <div class="row wrap">
+      <div class="field grow"><label>Gradient 1</label><input class="input" name="g1" value="${esc(g[0])}" /></div>
+      <div class="field grow"><label>Gradient 2</label><input class="input" name="g2" value="${esc(g[1])}" /></div>
+      <div class="field grow"><label>Ends at (ঐচ্ছিক)</label><input class="input" type="date" name="endsAt" value="${p.endsAt ? String(p.endsAt).slice(0, 10) : ''}" /></div>
+    </div>
+    <label class="switch"><input type="checkbox" name="active" ${p.active !== false ? 'checked' : ''} /><span class="track"></span><span>Active (প্লেয়ারদের দেখাবে)</span></label>
+    <div class="row wrap"><button class="btn btn-violet" type="submit">💾 ${p.id ? 'Save changes' : 'Create promotion'}</button></div>
+  </form>`;
+}
+function readPromoForm(form) {
+  const fd = new FormData(form);
+  return {
+    title: fd.get('title'), titleBn: fd.get('titleBn'), desc: fd.get('desc'), descBn: fd.get('descBn'),
+    bonus: Number(fd.get('bonus')), wagering: Number(fd.get('wagering')), type: fd.get('type'), icon: fd.get('icon'),
+    gradient: [fd.get('g1') || '#8b5cf6', fd.get('g2') || '#4c1d95'], endsAt: fd.get('endsAt') ? new Date(fd.get('endsAt') + 'T23:59:59Z').toISOString() : null,
+    active: fd.get('active') === 'on',
+  };
+}
+async function renderPromotions() {
+  const list = (await api('/admin/promotions')).data;
+  const content = `
+    <div class="panel-head"><div><h2 style="margin:0;font-size:18px">🎁 প্রমোশন ম্যানেজমেন্ট</h2><div class="muted small">${list.filter((p) => p.active).length} active / ${list.length} total</div></div>
+      <button class="btn btn-violet btn-sm" id="newPromoBtn">➕ New promotion</button></div>
+    <div class="card mb-2 hidden" id="promoEditor"><div class="panel-head"><h3 id="promoEditorTitle">New promotion</h3><button class="btn btn-sm btn-ghost" id="promoCancelBtn">Cancel</button></div><div id="promoEditorBody"></div></div>
+    <div class="promo-admin-grid">
+      ${list.map((p) => `<div class="card tight">
+        <div class="row between wrap">
+          <div class="row" style="gap:10px;min-width:0"><span style="font-size:28px">${esc(p.icon || '🎁')}</span><div style="min-width:0"><b>${esc(p.title)}</b><div class="muted small">${esc(p.titleBn || '')} · ${esc(p.id)}</div></div></div>
+          <span class="badge ${p.active ? 'badge-green' : 'badge-red'}">${p.active ? 'ACTIVE' : 'DISABLED'}</span>
+        </div>
+        <p class="muted small" style="margin:8px 0">${esc(p.desc || '')}</p>
+        <div class="row wrap mb-1"><span class="badge badge-gold">৳${fmtNum(p.bonus)}</span><span class="badge">Wagering ${p.wagering}x</span><span class="badge badge-violet">${p.claims || 0} claims</span></div>
+        <div class="row wrap">
+          <button class="btn btn-sm" data-edit-promo="${esc(p.id)}">✏️ Edit</button>
+          <button class="btn btn-sm ${p.active ? 'btn-danger' : 'btn-success'}" data-toggle-promo="${esc(p.id)}" data-active="${p.active ? '0' : '1'}">${p.active ? 'Disable' : 'Enable'}</button>
+        </div>
+      </div>`).join('')}
+    </div>`;
+  $('#app').innerHTML = adminShell('promotions', { bn: 'প্রমোশন', en: 'Promotions' }, content);
+  bindShell();
+  const editor = $('#promoEditor');
+  const openEditor = (promo = null) => {
+    $('#promoEditorTitle').textContent = promo ? `Edit: ${promo.title}` : 'New promotion';
+    $('#promoEditorBody').innerHTML = promoFormHtml(promo || {});
+    editor.classList.remove('hidden');
+    $('#promoForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        if (promo) await api('/admin/promotions/' + promo.id, { method: 'PATCH', body: readPromoForm(e.target) });
+        else await api('/admin/promotions', { method: 'POST', body: readPromoForm(e.target) });
+        toast(promo ? 'প্রমোশন আপডেট হয়েছে' : 'প্রমোশন তৈরি হয়েছে', 'success');
+        await render();
+      } catch (err) { toast(err.message, 'error'); }
+    });
+    editor.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+  $('#newPromoBtn').addEventListener('click', () => openEditor(null));
+  $('#promoCancelBtn').addEventListener('click', () => editor.classList.add('hidden'));
+  $$('[data-edit-promo]').forEach((b) => b.addEventListener('click', () => openEditor(list.find((p) => p.id === b.dataset.editPromo))));
+  $$('[data-toggle-promo]').forEach((b) => b.addEventListener('click', async () => {
+    try { await api('/admin/promotions/' + b.dataset.togglePromo, { method: 'PATCH', body: { active: b.dataset.active === '1' } }); await render(); }
+    catch (err) { toast(err.message, 'error'); }
+  }));
+}
+
+/* ------------------------------ audit log ------------------------------ */
+async function renderAudit() {
+  const f = state.audit;
+  const q = new URLSearchParams({ search: f.search, actor: f.actor, action: f.action, from: f.from, to: f.to, page: String(f.page), limit: '50' });
+  const d = (await api('/admin/audit?' + q.toString())).data;
+  const content = `
+    <div class="toolbar">
+      <div class="search-box"><span class="icon">🔍</span><input class="input" id="auditSearch" placeholder="Search action, detail, actor…" value="${esc(f.search)}" /></div>
+      <select class="select" id="auditActor"><option value="all">সব actor</option>${(d.actors || []).map((a) => `<option value="${esc(a)}" ${f.actor === a ? 'selected' : ''}>${esc(a)}</option>`).join('')}</select>
+      <select class="select" id="auditAction"><option value="all">সব action</option>${(d.actions || []).map((a) => `<option value="${esc(a)}" ${f.action === a ? 'selected' : ''}>${esc(a)}</option>`).join('')}</select>
+      <input class="input" type="date" id="auditFrom" value="${esc(f.from)}" />
+      <input class="input" type="date" id="auditTo" value="${esc(f.to)}" />
+      <button class="btn btn-sm btn-ghost" id="auditReset">রিসেট</button>
+    </div>
+    <div class="card">
+      <div class="table-wrap"><table class="table" style="min-width:620px">
+        <thead><tr><th>সময়</th><th>Actor</th><th>Action</th><th>বিবরণ</th></tr></thead>
+        <tbody>${d.entries.map((a) => `<tr><td class="muted small nowrap">${esc(fmtDate(a.at))}</td><td><span class="badge ${String(a.actor).startsWith('admin') ? 'badge-violet' : String(a.actor).startsWith('operator') ? 'badge-cyan' : String(a.actor) === 'system' ? '' : 'badge-gold'}">${esc(a.actor)}</span></td><td><span class="badge badge-violet">${esc(a.action)}</span></td><td class="small">${esc(a.detail)}</td></tr>`).join('') || '<tr><td colspan="4" class="empty">কোনো লগ নেই</td></tr>'}</tbody>
+      </table></div>
+      <div class="pagination"><span>পেজ ${d.page} / ${d.pages} · মোট ${fmtNum(d.total)}</span><div class="row"><button class="btn btn-sm" id="prevPage" ${d.page <= 1 ? 'disabled' : ''}>← আগের</button><button class="btn btn-sm" id="nextPage" ${d.page >= d.pages ? 'disabled' : ''}>পরের →</button></div></div>
+    </div>`;
+  $('#app').innerHTML = adminShell('audit', { bn: 'অডিট লগ', en: 'Audit Log' }, content);
+  bindShell();
+  const apply = (patch) => { Object.assign(state.audit, patch); state.audit.page = 1; render(); };
+  let timer;
+  $('#auditSearch').addEventListener('input', (e) => { clearTimeout(timer); timer = setTimeout(() => apply({ search: e.target.value.trim() }), 320); });
+  $('#auditActor').addEventListener('change', (e) => apply({ actor: e.target.value }));
+  $('#auditAction').addEventListener('change', (e) => apply({ action: e.target.value }));
+  $('#auditFrom').addEventListener('change', (e) => apply({ from: e.target.value }));
+  $('#auditTo').addEventListener('change', (e) => apply({ to: e.target.value }));
+  $('#auditReset').addEventListener('click', () => { state.audit = { search: '', actor: 'all', action: 'all', from: '', to: '', page: 1 }; render(); });
+  $('#prevPage')?.addEventListener('click', () => { state.audit.page = Math.max(1, state.audit.page - 1); render(); });
+  $('#nextPage')?.addEventListener('click', () => { state.audit.page += 1; render(); });
+}
+
+/* ------------------------------ payment methods admin ------------------------------ */
+async function renderPaymentMethods() {
+  const methods = (await api('/admin/payment-methods')).data;
+  const content = `
+    <div class="alert alert-demo mb-2"><span>🧪</span><div><strong>Demo payment methods:</strong> এখানে যা সেট করবেন প্লেয়ার <span class="mono">#/deposit</span> ও <span class="mono">#/withdraw</span> পেজ সঙ্গে সঙ্গে তা পড়বে। সব লেনদেন ডেমো — কোনো আসল পেমেন্ট গেটওয়ে নেই।</div></div>
+    <div class="promo-admin-grid">
+      ${methods.map((m) => `<div class="card tight">
+        <div class="row between wrap mb-1">
+          <div class="row" style="gap:10px"><span style="font-size:28px">${esc(m.icon || '💳')}</span><div><b>${esc(m.name)}</b> <span class="muted small">${esc(m.nameBn || '')}</span><div class="muted small mono">${esc(m.id)}</div></div></div>
+          <span class="badge ${m.enabled ? 'badge-green' : 'badge-red'}">${m.enabled ? 'ENABLED' : 'DISABLED'}</span>
+        </div>
+        <form class="pm-admin-form col gap-sm" data-method-form="${esc(m.id)}">
+          <div class="row wrap" style="gap:8px">
+            <div class="field grow"><label>Account number / address</label><input class="input" name="accountNumber" value="${esc(m.accountNumber || '')}" /></div>
+            <div class="field" style="max-width:110px"><label>Type</label><input class="input" name="accountType" value="${esc(m.accountType || '')}" /></div>
+          </div>
+          <div class="row wrap" style="gap:8px">
+            <div class="field grow"><label>Min (৳)</label><input class="input" type="number" name="minAmount" min="1" value="${esc(m.minAmount)}" /></div>
+            <div class="field grow"><label>Max (৳)</label><input class="input" type="number" name="maxAmount" min="1" value="${esc(m.maxAmount)}" /></div>
+            <div class="field grow"><label>Bonus %</label><input class="input" type="number" name="bonusPercent" min="0" max="100" step="0.1" value="${esc(m.bonusPercent || 0)}" /></div>
+            <div class="field grow"><label>Fee %</label><input class="input" type="number" name="feePercent" min="0" max="100" step="0.1" value="${esc(m.feePercent || 0)}" /></div>
+          </div>
+          <div class="field"><label>Instructions (player page-এ দেখাবে)</label><input class="input" name="instructions" value="${esc(m.instructions || '')}" /></div>
+          <label class="switch"><input type="checkbox" name="enabled" ${m.enabled ? 'checked' : ''} /><span class="track"></span><span>Enabled (প্লেয়ারদের দেখাবে)</span></label>
+          <button class="btn btn-violet btn-sm" type="submit">💾 Save ${esc(m.name)}</button>
+        </form>
+      </div>`).join('')}
+    </div>`;
+  $('#app').innerHTML = adminShell('payments', { bn: 'পেমেন্ট মেথড', en: 'Payment Methods' }, content);
+  bindShell();
+  $$('[data-method-form]').forEach((form) => form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(form);
+    const body = {
+      accountNumber: fd.get('accountNumber'), accountType: fd.get('accountType'),
+      minAmount: Number(fd.get('minAmount')), maxAmount: Number(fd.get('maxAmount')),
+      bonusPercent: Number(fd.get('bonusPercent')), feePercent: Number(fd.get('feePercent')),
+      instructions: fd.get('instructions'), enabled: fd.get('enabled') === 'on',
+    };
+    try {
+      await api('/admin/payment-methods/' + form.dataset.methodForm, { method: 'PATCH', body });
+      toast('পেমেন্ট মেথড সেভ হয়েছে', 'success'); await render();
+    } catch (err) { toast(err.message, 'error'); }
+  }));
+}
+
+/* ------------------------------ routing ------------------------------ */
+function parseHash() {
+  const raw = (location.hash || '#/dashboard').replace(/^#\/?/, '');
+  const seg = raw.split('?')[0].split('/').filter(Boolean);
+  const key = seg[0] || 'dashboard';
+  return ['login', 'dashboard', 'ggr', 'deposits', 'withdrawals', 'payments', 'players', 'transactions', 'approvals', 'games', 'promotions', 'announcements', 'reports', 'audit', 'settings'].includes(key) ? key : 'dashboard';
+}
+function navigate(hash) { if (location.hash === hash) render(); else location.hash = hash; }
+function forceLogout() {
+  state.token = null; localStorage.removeItem('ag_admin_token');
+  toast('অ্যাডমিন সেশন শেষ — আবার লগইন করুন', 'error');
+  navigate('#/login');
+}
+
+async function loadMeta() {
+  try { const r = await fetch('/api/meta').then((x) => x.json()); state.meta = r.data; } catch { /* ignore */ }
+}
+
+async function render() {
+  const section = parseHash();
+  state.section = section;
+  if (!state.token) { if (section !== 'login') history.replaceState(null, '', '#/login'); renderLogin(); return; }
+  if (section === 'login') { history.replaceState(null, '', '#/dashboard'); return render(); }
+  try {
+    if (!state.meta) await loadMeta();
+    if (section === 'dashboard') return await renderDashboard();
+    if (section === 'ggr') return await renderGGR();
+    if (section === 'deposits') return await renderLedger('deposit');
+    if (section === 'withdrawals') return await renderLedger('withdrawal');
+    if (section === 'payments') return await renderPaymentMethods();
+    if (section === 'players') return await renderPlayers();
+    if (section === 'transactions') return await renderTransactions();
+    if (section === 'approvals') return await renderApprovals();
+    if (section === 'games') return await renderGames();
+    if (section === 'promotions') return await renderPromotions();
+    if (section === 'announcements') return await renderAnnouncements();
+    if (section === 'reports') return await renderReports();
+    if (section === 'audit') return await renderAudit();
+    if (section === 'settings') return await renderSettings();
+  } catch (e) {
+    if (e.status === 401 || e.status === 403) return forceLogout();
+    console.error(e);
+    toast(e.message || 'কিছু ভুল হয়েছে', 'error');
+    const view = $('#adminView');
+    if (view) view.innerHTML = `<div class="empty-state"><div class="big">⚠️</div><b>লোড করা যায়নি</b>${esc(e.message || '')}</div>`;
+  }
+}
+
+(async function boot() {
+  await loadMeta();
+  if (state.token) { try { const r = await api('/admin/approvals'); pendingCount = r.data.totals.withdrawalCount + r.data.totals.depositCount; state.pending = { deposits: r.data.totals.depositCount, withdrawals: r.data.totals.withdrawalCount }; } catch (e) { if (e.status === 401 || e.status === 403) { state.token = null; localStorage.removeItem('ag_admin_token'); localStorage.removeItem('ag_admin_role'); } } }
+  window.addEventListener('hashchange', render);
+  await render();
+})();

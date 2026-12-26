@@ -1,0 +1,504 @@
+/**
+ * End-to-end smoke test: spawns the real server on a test port, exercises player + admin
+ * APIs, verifies persistence across a restart, and restores any state it changed.
+ * Run: npm test
+ */
+import { spawn } from 'node:child_process';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { loadEnv } from '../server/env.js';
+
+loadEnv();
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const PORT = Number(process.env.TEST_PORT || 3210);
+const BASE = `http://127.0.0.1:${PORT}`;
+
+let passed = 0, failed = 0;
+const failures = [];
+function check(name, cond, extra = '') {
+  if (cond) { passed += 1; console.log(`  ✅ ${name}${extra ? ' — ' + extra : ''}`); }
+  else { failed += 1; failures.push(name); console.log(`  ❌ ${name}${extra ? ' — ' + extra : ''}`); }
+}
+
+function startServer() {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, ['server/index.js'], { cwd: ROOT, env: { ...process.env, PORT: String(PORT), DEMO_MODE: 'true' }, stdio: ['ignore', 'pipe', 'pipe'] });
+    let out = '';
+    const timer = setTimeout(() => reject(new Error('server start timeout: ' + out)), 15000);
+    child.stdout.on('data', (d) => { out += d; if (out.includes('running at')) { clearTimeout(timer); resolve(child); } });
+    child.stderr.on('data', (d) => { out += d; });
+    child.on('exit', (code) => { if (code && code !== 0) { clearTimeout(timer); reject(new Error('server exited ' + code + ': ' + out)); } });
+  });
+}
+async function stopServer(child) {
+  if (!child) return;
+  child.kill('SIGTERM');
+  await new Promise((r) => { child.once('exit', r); setTimeout(() => { try { child.kill('SIGKILL'); } catch { /* ignore */ } r(); }, 1500); });
+}
+
+let server;
+async function call(pathname, { method = 'GET', body, token, raw = false } = {}) {
+  const headers = {};
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  if (token) headers.Authorization = 'Bearer ' + token;
+  const res = await fetch(BASE + pathname, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined, redirect: 'manual' });
+  if (raw) return res;
+  let json = null; try { json = await res.json(); } catch { /* ignore */ }
+  return { status: res.status, json };
+}
+
+try {
+  console.log(`\n▶ starting server on ${BASE}`);
+  server = await startServer();
+
+  console.log('\n[1] Pages & static assets');
+  for (const [p, expectType, expectStatus = 200] of [
+    ['/', 'text/html'], ['/admin', 'text/html'], ['/provider/jili', 'text/html'], ['/styles.css', 'text/css'],
+    ['/app.js', 'text/javascript'], ['/admin.js', 'text/javascript'], ['/img/hero-banner.png', 'image/jpeg'], ['/img/game-tiger.png', 'image/'], ['/img/cat-slots.jpg', 'image/jpeg'],
+  ]) {
+    const r = await call(p, { raw: true });
+    const ct = r.headers.get('content-type') || '';
+    check(`GET ${p}`, r.status === expectStatus && ct.includes(expectType), `HTTP ${r.status} ${ct}`);
+  }
+  let r = await call('/api/health');
+  check('GET /api/health', r.status === 200 && r.json?.ok === true && r.json?.mode === 'demo', `HTTP ${r.status} mode=${r.json?.mode}`);
+  r = await call('/api/meta');
+  check('GET /api/meta', r.status === 200 && r.json?.data?.demoMode === true, `node=${r.json?.data?.node} liveAuthVerified=${r.json?.data?.live?.authVerified}`);
+  r = await call('/api/nope');
+  check('GET /api/nope → 404 JSON', r.status === 404 && r.json?.ok === false, `HTTP ${r.status}`);
+
+  console.log('\n[2] Player auth');
+  r = await call('/api/auth/login', { method: 'POST', body: { mode: 'merchant', username: 'wrong', password: 'wrong' } });
+  check('merchant login with wrong credentials → 401', r.status === 401, `HTTP ${r.status}`);
+  r = await call('/api/auth/login', { method: 'POST', body: { mode: 'demo' } });
+  check('demo login → 200 + token', r.status === 200 && Boolean(r.json?.token) && r.json?.role === 'player', `user=${r.json?.user?.name}`);
+  const pToken = r.json?.token;
+  r = await call('/api/auth/login', { method: 'POST', body: { mode: 'apikey', merchantCode: 'bad', apiKey: 'bad' } });
+  check('API-key login with wrong key → 401', r.status === 401, `HTTP ${r.status}`);
+  // Correct credentials come from .env and are never printed.
+  if (process.env.AGSOFT_USERNAME && process.env.AGSOFT_PASSWORD) {
+    r = await call('/api/auth/login', { method: 'POST', body: { mode: 'merchant', username: process.env.AGSOFT_USERNAME, password: process.env.AGSOFT_PASSWORD } });
+    check('merchant login with .env credentials → 200', r.status === 200 && Boolean(r.json?.token) && r.json?.demo === false, `user=${r.json?.user?.name}`);
+  }
+  if (process.env.AGSOFT_MERCHANT_CODE && process.env.AGSOFT_SECRET_KEY) {
+    r = await call('/api/auth/login', { method: 'POST', body: { mode: 'apikey', merchantCode: process.env.AGSOFT_MERCHANT_CODE, apiKey: process.env.AGSOFT_SECRET_KEY } });
+    check('API-key login with .env credentials → 200', r.status === 200 && Boolean(r.json?.token), `role=${r.json?.role}`);
+  }
+  r = await call('/api/games');
+  check('GET /api/games without token → 401', r.status === 401, `HTTP ${r.status}`);
+  r = await call('/api/auth/me', { token: pToken });
+  check('GET /api/auth/me (player)', r.status === 200 && r.json?.role === 'player', `balance=${r.json?.user?.balance}`);
+
+  console.log('\n[3] Lobby, providers, popular flags');
+  r = await call('/api/games?limit=100', { token: pToken });
+  const all = r.json?.data?.games || [];
+  check('GET /api/games (player)', r.status === 200 && all.length > 30, `${all.length} enabled games`);
+  check('all returned games are enabled', all.every((g) => g.enabled === true));
+  const superAce = all.find((g) => g.id === 'g014');
+  check('g014 Super Ace present, enabled, popular', Boolean(superAce) && superAce.name === 'Super Ace' && superAce.enabled === true && superAce.popular === true, JSON.stringify(superAce && { name: superAce.name, provider: superAce.provider, popular: superAce.popular }));
+  check('Super Ace is the first game in default lobby order', all[0]?.id === 'g014', `first=${all[0]?.name}`);
+  check('Cai Shen Fishing (disabled) is hidden from players', !all.some((g) => g.name === 'Cai Shen Fishing'));
+  r = await call('/api/games?provider=JILI', { token: pToken });
+  const jili = r.json?.data?.games || [];
+  const jiliPopular = jili.filter((g) => g.popular);
+  check('provider=JILI filter works', r.status === 200 && jili.length > 0 && jili.every((g) => g.provider === 'JILI'), `${jili.length} JILI games`);
+  check('JILI popular list contains the 7 pinned titles', ['Super Ace', 'Money Coming', 'Boxing King', 'Jackpot Fishing', 'Dragon Fishing', 'All-star Fishing', 'Bombing Fishing'].every((n) => jiliPopular.some((g) => g.name === n)), jiliPopular.map((g) => g.name).join(', '));
+  check('JILI order: popular first, Super Ace pinned at top', jili[0]?.name === 'Super Ace' && jili.slice(0, jiliPopular.length).every((g) => g.popular), `first=${jili[0]?.name}, second=${jili[1]?.name}`);
+  const jiliRest = jili.filter((g) => !g.popular);
+  check('JILI page has non-popular "more games" after Popular', jiliRest.length >= 2 && jiliRest.some((g) => g.name === 'Charge Buffalo') && jiliRest.some((g) => g.name === 'Golden Empire'), jiliRest.map((g) => g.name).join(', '));
+  check('JILI total = popular + rest (9 = 7 + 2)', jili.length === jiliPopular.length + jiliRest.length && jili.length === 9, `${jiliPopular.length} popular + ${jiliRest.length} rest`);
+  r = await call('/api/games?provider=JILI&popular=1', { token: pToken });
+  check('provider=JILI&popular=1 returns only popular', r.status === 200 && r.json.data.games.length === jiliPopular.length && r.json.data.games.every((g) => g.popular), `${r.json?.data?.games?.length} games`);
+  for (const prov of ['PGSoft', 'Pragmatic', 'BG']) {
+    r = await call('/api/games?provider=' + prov, { token: pToken });
+    check(`provider=${prov} filter`, r.status === 200 && r.json.data.games.length > 0 && r.json.data.games.every((g) => g.provider === prov), `${r.json?.data?.games?.length} games`);
+  }
+  check('providerCounts returned', r.json?.data?.providerCounts && Object.keys(r.json.data.providerCounts).length >= 4, JSON.stringify(r.json?.data?.providerCounts));
+
+  console.log('\n[4] Game launch + demo spin + wallet');
+  r = await call('/api/games/g014/launch', { method: 'POST', token: pToken, body: {} });
+  check('POST /api/games/g014/launch → demo session', r.status === 200 && r.json?.data?.demo === true && Boolean(r.json?.data?.session?.sessionId), r.json?.data?.session?.sessionId);
+  const disabledGame = (await call('/api/admin/games?status=disabled', { token: null })).status;
+  let me = (await call('/api/auth/me', { token: pToken })).json.user;
+  const balBefore = me.balance;
+  r = await call('/api/demo/spin', { method: 'POST', token: pToken, body: { gameId: 'g014', betAmount: 100 } });
+  check('POST /api/demo/spin', r.status === 200 && r.json?.data?.round?.betAmount === 100, `win=${r.json?.data?.round?.winAmount} balance=${r.json?.data?.balance}`);
+  check('spin changed balance by win - bet', Math.abs(r.json.data.balance - (balBefore - 100 + r.json.data.round.winAmount)) < 0.001, `${balBefore} → ${r.json.data.balance}`);
+  r = await call('/api/demo/spin', { method: 'POST', token: pToken, body: { gameId: 'g014', betAmount: 5 } });
+  check('spin rejects bet below minimum', r.status === 400, `HTTP ${r.status}`);
+
+  r = await call('/api/wallet/deposit', { method: 'POST', token: pToken, body: { amount: 1000, method: 'bKash' } });
+  check('POST /api/wallet/deposit (demo)', r.status === 200 && r.json?.data?.transaction?.status === 'completed', `balance=${r.json?.data?.balance}`);
+  const balAfterDeposit = r.json.data.balance;
+  r = await call('/api/wallet/withdraw', { method: 'POST', token: pToken, body: { amount: 400, method: 'Nagad' } });
+  check('POST /api/wallet/withdraw → pending + funds held', r.status === 200 && r.json?.data?.transaction?.status === 'pending' && Math.abs(r.json.data.balance - (balAfterDeposit - 400)) < 0.001, `txn=${r.json?.data?.transaction?.id}`);
+  const wdId = r.json.data.transaction.id;
+  r = await call('/api/wallet/withdraw', { method: 'POST', token: pToken, body: { amount: 999999, method: 'Nagad' } });
+  check('withdraw above balance → 400', r.status === 400, `HTTP ${r.status}`);
+  r = await call('/api/wallet', { token: pToken });
+  check('GET /api/wallet returns transactions', r.status === 200 && r.json.data.transactions.length > 0, `${r.json.data.transactions.length} txns`);
+  r = await call('/api/bets', { token: pToken });
+  check('GET /api/bets returns spin history', r.status === 200 && r.json.data.bets.length > 0 && r.json.data.bets[0].gameId === 'g014', `${r.json?.data?.bets?.length} bets`);
+  r = await call('/api/promotions', { token: pToken });
+  check('GET /api/promotions', r.status === 200 && r.json.data.length >= 5, `${r.json?.data?.length} promos`);
+  let promoToken = pToken;
+  let promoId = r.json.data.find((p) => !p.claimed)?.id;
+  if (!promoId) {
+    // Repeated runs may have claimed every promo for p001; find any demo player with an unclaimed promo.
+    for (let i = 2; i <= 14 && !promoId; i++) {
+      const pid = 'p' + String(i).padStart(3, '0');
+      const lg = await call('/api/auth/login', { method: 'POST', body: { mode: 'demo', playerId: pid } });
+      if (lg.status !== 200) continue;
+      const pr = await call('/api/promotions', { token: lg.json.token });
+      const free = (pr.json?.data || []).find((p) => !p.claimed);
+      if (free) { promoId = free.id; promoToken = lg.json.token; }
+    }
+  }
+  r = await call(`/api/promotions/${promoId}/claim`, { method: 'POST', token: promoToken, body: {} });
+  check('POST /api/promotions/:id/claim', r.status === 200 && r.json.data.claim.amount > 0, `+${r.json?.data?.claim?.amount}`);
+  r = await call(`/api/promotions/${promoId}/claim`, { method: 'POST', token: promoToken, body: {} });
+  check('claiming same promo twice → 409', r.status === 409, `HTTP ${r.status}`);
+
+  console.log('\n[5] Admin auth + dashboard');
+  r = await call('/api/admin/dashboard');
+  check('GET /api/admin/dashboard without token → 401', r.status === 401, `HTTP ${r.status}`);
+  r = await call('/api/admin/login', { method: 'POST', body: { password: 'definitely-wrong' } });
+  check('admin login wrong password → 401', r.status === 401, `HTTP ${r.status}`);
+  r = await call('/api/admin/login', { method: 'POST', body: { password: process.env.ADMIN_PASSWORD || 'admin123' } });
+  check('admin login → 200 + token', r.status === 200 && Boolean(r.json?.token), `passwordIsDefault=${r.json?.passwordIsDefault}`);
+  const aToken = r.json.token;
+  r = await call('/api/admin/dashboard', { token: pToken });
+  check('player token on admin route → 403', r.status === 403, `HTTP ${r.status}`);
+  r = await call('/api/admin/dashboard?days=14', { token: aToken });
+  const dash = r.json?.data;
+  check('GET /api/admin/dashboard', r.status === 200 && dash.totals.players === 14 && dash.series.length === 14, `deposits=${dash?.totals?.deposits} withdrawals=${dash?.totals?.withdrawals} ggr=${dash?.totals?.ggr} fee=${dash?.totals?.fee}`);
+  check('dashboard has category share + top games + recent txns', dash.categoryShare.length > 0 && dash.topGames.length > 0 && dash.recentTransactions.length > 0);
+  r = await call('/api/admin/settings', { token: aToken });
+  const st = r.json?.data;
+  check('GET /api/admin/settings masks secrets', r.status === 200 && !JSON.stringify(st).includes(process.env.AGSOFT_SECRET_KEY || '@@none@@') && st.secretKeyMasked.includes('*') && st.merchantCodeMasked.includes('…'), `secret=${st?.secretKeyMasked}`);
+  r = await call('/api/admin/reports?days=14', { token: aToken });
+  check('GET /api/admin/reports', r.status === 200 && r.json.data.byGame.length > 0 && r.json.data.summary.rounds > 0, `rounds=${r.json?.data?.summary?.rounds}`);
+  const csv = await call('/api/admin/reports/export.csv?days=14', { token: aToken, raw: true });
+  const csvText = await csv.text();
+  check('GET /api/admin/reports/export.csv', csv.status === 200 && (csv.headers.get('content-type') || '').includes('text/csv') && csvText.startsWith('bet_id,'), `${csvText.split('\n').length - 1} rows`);
+
+  console.log('\n[6] Admin approvals (approve / reject)');
+  r = await call('/api/admin/approvals', { token: aToken });
+  check('GET /api/admin/approvals lists our pending withdrawal', r.status === 200 && r.json.data.withdrawals.some((t) => t.id === wdId), `pending withdrawals=${r.json?.data?.totals?.withdrawalCount}`);
+  r = await call(`/api/admin/transactions/${wdId}/approve`, { method: 'POST', token: aToken, body: {} });
+  check('approve pending withdrawal → completed', r.status === 200 && r.json.data.transaction.status === 'completed', `playerBalance=${r.json?.data?.playerBalance}`);
+  r = await call(`/api/admin/transactions/${wdId}/approve`, { method: 'POST', token: aToken, body: {} });
+  check('approving twice → 409', r.status === 409, `HTTP ${r.status}`);
+  // reject flow: new withdrawal then reject → refund
+  const before = (await call('/api/auth/me', { token: pToken })).json.user.balance;
+  r = await call('/api/wallet/withdraw', { method: 'POST', token: pToken, body: { amount: 150, method: 'bKash' } });
+  const wd2 = r.json.data.transaction.id;
+  r = await call(`/api/admin/transactions/${wd2}/reject`, { method: 'POST', token: aToken, body: { reason: 'smoke test reject' } });
+  const after = (await call('/api/auth/me', { token: pToken })).json.user.balance;
+  check('reject pending withdrawal refunds player balance', r.status === 200 && r.json.data.transaction.status === 'rejected' && Math.abs(after - before) < 0.001, `balance ${before} → ${after}`);
+
+  console.log('\n[7] Admin players: search + block/unblock');
+  r = await call('/api/admin/players?search=rakib', { token: aToken });
+  check('GET /api/admin/players?search=rakib', r.status === 200 && r.json.data.players.length === 1 && r.json.data.players[0].username === 'rakib_hasan');
+  const pid = r.json.data.players[0].id;
+  r = await call(`/api/admin/players/${pid}/block`, { method: 'POST', token: aToken, body: { blocked: true } });
+  check('block player', r.status === 200 && r.json.data.status === 'blocked');
+  r = await call('/api/auth/me', { token: pToken });
+  check('blocked player is denied API access (403)', r.status === 403 && r.json?.error === 'player_blocked', `HTTP ${r.status}`);
+  r = await call(`/api/admin/players/${pid}/block`, { method: 'POST', token: aToken, body: { blocked: false } });
+  check('unblock player restores access', r.status === 200 && (await call('/api/auth/me', { token: pToken })).status === 200);
+
+  console.log('\n[8] Admin games: popular + enable/disable + reorder');
+  r = await call('/api/admin/games?provider=JILI&popular=yes', { token: aToken });
+  check('admin games filter provider=JILI&popular=yes', r.status === 200 && r.json.data.games.length === 7 && r.json.data.games.every((g) => g.provider === 'JILI' && g.popular), `${r.json?.data?.games?.length} popular JILI`);
+  r = await call('/api/admin/games/g014', { method: 'PATCH', token: aToken, body: { popular: false } });
+  check('PATCH game popular=false', r.status === 200 && r.json.data.popular === false);
+  r = await call('/api/games?provider=JILI&popular=1', { token: pToken });
+  check('player API reflects popular toggle immediately', r.status === 200 && !r.json.data.games.some((g) => g.id === 'g014'), `${r.json?.data?.games?.length} popular left`);
+  r = await call('/api/admin/games/g014', { method: 'PATCH', token: aToken, body: { popular: true } });
+  check('PATCH game popular=true (restored)', r.status === 200 && r.json.data.popular === true);
+  r = await call('/api/admin/games/g001', { method: 'PATCH', token: aToken, body: { enabled: false } });
+  check('disable game g001', r.status === 200 && r.json.data.enabled === false);
+  r = await call('/api/games', { token: pToken });
+  check('disabled game hidden from player lobby', r.status === 200 && !r.json.data.games.some((g) => g.id === 'g001'));
+  r = await call('/api/games/g001/launch', { method: 'POST', token: pToken, body: {} });
+  check('launching disabled game → 403', r.status === 403, `HTTP ${r.status}`);
+  r = await call('/api/admin/games/g001', { method: 'PATCH', token: aToken, body: { enabled: true } });
+  check('re-enable game g001', r.status === 200 && r.json.data.enabled === true);
+  const before1 = (await call('/api/admin/games?provider=JILI', { token: aToken })).json.data.games.map((g) => g.id);
+  r = await call('/api/admin/games/' + before1[0] + '/move', { method: 'POST', token: aToken, body: { direction: 'down' } });
+  const after1 = (await call('/api/admin/games?provider=JILI', { token: aToken })).json.data.games.map((g) => g.id);
+  check('move game down swaps sort order', r.status === 200 && after1[0] === before1[1] && after1[1] === before1[0], `${before1.slice(0, 2)} → ${after1.slice(0, 2)}`);
+  await call('/api/admin/games/' + before1[0] + '/move', { method: 'POST', token: aToken, body: { direction: 'up' } });
+
+  console.log('\n[9] Settings + live probe');
+  r = await call('/api/admin/provider/probe', { method: 'POST', token: aToken, body: {} });
+  check('POST /api/admin/provider/probe returns honest status', r.status === 200 && typeof r.json.data.reachable === 'boolean' && typeof r.json.data.authVerified === 'boolean', `node=${r.json?.data?.node} reachable=${r.json?.data?.reachable} code=${r.json?.data?.code} authVerified=${r.json?.data?.authVerified}`);
+  r = await call('/api/admin/settings', { method: 'PUT', token: aToken, body: { feeRate: 6.5, node: 'sa', walletMode: 'transfer' } });
+  check('PUT settings updates fee/node/walletMode', r.status === 200 && r.json.data.settings.feeRate === 6.5 && r.json.data.settings.node === 'sa' && r.json.data.settings.walletMode === 'transfer');
+  r = await call('/api/admin/settings', { method: 'PUT', token: aToken, body: { feeRate: 6, node: 'asia', walletMode: 'single' } });
+  check('PUT settings restored', r.status === 200 && r.json.data.settings.feeRate === 6 && r.json.data.settings.node === 'asia');
+
+  console.log('\n[10] Persistence across restart');
+  // Make a persisted change, restart, verify, then restore.
+  await call('/api/admin/games/g002', { method: 'PATCH', token: aToken, body: { popular: false } });
+  await call('/api/admin/players/p002/block', { method: 'POST', token: aToken, body: { blocked: true } });
+  await stopServer(server);
+  server = await startServer();
+  r = await call('/api/admin/login', { method: 'POST', body: { password: process.env.ADMIN_PASSWORD || 'admin123' } });
+  const aToken2 = r.json.token;
+  // The data dir may sit on a network filesystem where a just-renamed file becomes visible
+  // to a new process a moment later, so poll briefly (up to ~4s) instead of reading once.
+  async function eventually(label, fn) {
+    let last;
+    for (let i = 0; i < 20; i++) {
+      last = await fn();
+      if (last.pass) { check(label, true, last.info); return; }
+      await new Promise((res) => setTimeout(res, 200));
+    }
+    check(label, false, last?.info);
+  }
+  await eventually('game popular toggle survived restart', async () => {
+    const g = await call('/api/admin/games?search=Sweet%20Bonanza', { token: aToken2 });
+    return { pass: g.json?.data?.games?.[0]?.popular === false, info: `popular=${g.json?.data?.games?.[0]?.popular}` };
+  });
+  await eventually('player block survived restart', async () => {
+    const pl = await call('/api/admin/players/p002', { token: aToken2 });
+    return { pass: pl.json?.data?.player?.status === 'blocked', info: `status=${pl.json?.data?.player?.status}` };
+  });
+  await eventually('approved withdrawal still completed after restart', async () => {
+    const tx = await call('/api/admin/transactions?search=' + wdId, { token: aToken2 });
+    return { pass: tx.json?.data?.transactions?.[0]?.status === 'completed', info: `status=${tx.json?.data?.transactions?.[0]?.status}` };
+  });
+  // restore
+  await call('/api/admin/games/g002', { method: 'PATCH', token: aToken2, body: { popular: true } });
+  await call('/api/admin/players/p002/block', { method: 'POST', token: aToken2, body: { blocked: false } });
+
+  console.log('\n[11] TRUST_PROXY / client IP handling (deployment change)');
+  // Start a throwaway server with access logging on another port and a spoofed X-Forwarded-For.
+  async function spawnLogged(port, trustProxy) {
+    const child = spawn(process.execPath, ['server/index.js'], { cwd: ROOT, env: { ...process.env, PORT: String(port), DEMO_MODE: 'true', LOG_REQUESTS: 'true', TRUST_PROXY: trustProxy }, stdio: ['ignore', 'pipe', 'pipe'] });
+    let out = '';
+    child.stdout.on('data', (d) => { out += d; });
+    child.stderr.on('data', (d) => { out += d; });
+    for (let i = 0; i < 100 && !out.includes('running at'); i++) await new Promise((r) => setTimeout(r, 100));
+    return { child, output: () => out };
+  }
+  const spoofed = '203.0.113.77';
+  const t1 = await spawnLogged(3211, 'true');
+  await fetch('http://127.0.0.1:3211/api/health', { headers: { 'X-Forwarded-For': spoofed + ', 10.0.0.1' } });
+  await new Promise((r) => setTimeout(r, 250));
+  check('TRUST_PROXY=true: access log + req.ip use X-Forwarded-For client IP', t1.output().includes(`[access] ${spoofed} GET /api/health 200`), (t1.output().split('\n').find((l) => l.includes('[access]')) || '').trim());
+  t1.child.kill('SIGTERM'); await new Promise((r) => t1.child.once('exit', r));
+
+  const t0 = await spawnLogged(3212, 'false');
+  await fetch('http://127.0.0.1:3212/api/health', { headers: { 'X-Forwarded-For': spoofed } });
+  await new Promise((r) => setTimeout(r, 250));
+  const logLine = t0.output().split('\n').find((l) => l.includes('[access]')) || '';
+  check('TRUST_PROXY=false: spoofed X-Forwarded-For is ignored (socket IP logged)', logLine.includes('[access] 127.0.0.1 GET /api/health 200') && !logLine.includes(spoofed), logLine.trim());
+  t0.child.kill('SIGTERM'); await new Promise((r) => t0.child.once('exit', r));
+
+  console.log('\n[12] GGR dashboard analytics');
+  r = await call('/api/admin/dashboard?days=7', { token: aToken2 });
+  const gd = r.json?.data;
+  check('GET /api/admin/dashboard?days=7 returns 7-day series', r.status === 200 && gd?.series?.length === 7, `series=${gd?.series?.length}`);
+  check('dashboard computes NGR, fee, net cash flow, win rate, avg bet', typeof gd?.totals?.ngr === 'number' && typeof gd?.totals?.fee === 'number' && typeof gd?.totals?.netCashFlow === 'number' && typeof gd?.totals?.playerWinRate === 'number' && typeof gd?.totals?.avgBet === 'number', `ggr=${gd?.totals?.ggr} ngr=${gd?.totals?.ngr} winRate=${gd?.totals?.playerWinRate}`);
+  check('dashboard returns hourly + provider + top GGR + top players', Array.isArray(gd?.hourly) && gd.hourly.length === 24 && Array.isArray(gd?.providers) && gd.providers.length > 0 && Array.isArray(gd?.topGamesByGgr) && Array.isArray(gd?.topPlayersByLoss) && Array.isArray(gd?.topPlayersByWin));
+  const todayQ = new Date().toISOString().slice(0, 10);
+  r = await call(`/api/admin/dashboard?from=${todayQ}&to=${todayQ}`, { token: aToken2 });
+  check('dashboard supports custom from/to range', r.status === 200 && r.json?.data?.series?.length === 1, `days=${r.json?.data?.range?.days}`);
+
+  console.log('\n[13] Deposits / withdrawals management');
+  r = await call('/api/admin/deposits?status=completed&limit=5', { token: aToken2 });
+  const dep = r.json?.data;
+  check('GET /api/admin/deposits filters + summary', r.status === 200 && dep.transactions.every((t) => t.type === 'deposit' && t.status === 'completed') && dep.summary.completed >= 1, `count=${dep?.summary?.count} total=${dep?.summary?.total}`);
+  r = await call('/api/admin/withdrawals?status=pending&minAmount=1000', { token: aToken2 });
+  check('GET /api/admin/withdrawals amount filter', r.status === 200 && r.json.data.transactions.every((t) => t.type === 'withdrawal' && t.status === 'pending' && t.amount >= 1000), `pending=${r.json?.data?.summary?.pending}`);
+  r = await call('/api/admin/deposits/export.csv?status=completed', { token: aToken2, raw: true });
+  const depCsv = await r.text();
+  check('GET /api/admin/deposits/export.csv', r.status === 200 && (r.headers.get('content-type') || '').includes('text/csv') && depCsv.startsWith('txn_id,'));
+  r = await call('/api/admin/withdrawals/export.csv', { token: aToken2, raw: true });
+  check('GET /api/admin/withdrawals/export.csv', r.status === 200 && (await r.text()).startsWith('txn_id,'));
+
+  // player limits enforcement + manual adjustment + notes/tags/KYC (p004)
+  const p4Before = (await call('/api/admin/players/p004', { token: aToken2 })).json.data.player;
+  r = await call('/api/admin/players/p004', { method: 'PATCH', token: aToken2, body: { limits: { minDeposit: 500, maxDeposit: 5000, minWithdraw: 100, maxWithdraw: 2000, dailyWithdrawLimit: 120 } } });
+  check('PATCH player limits', r.status === 200 && r.json.data.limits.minDeposit === 500 && r.json.data.limits.dailyWithdrawLimit === 120);
+  const p4Login = await call('/api/auth/login', { method: 'POST', body: { mode: 'demo', playerId: 'p004' } });
+  const p4Token = p4Login.json?.token;
+  r = await call('/api/wallet/deposit', { method: 'POST', token: p4Token, body: { amount: 100, method: 'bKash' } });
+  check('deposit below player min limit → 400', r.status === 400, `HTTP ${r.status}`);
+  r = await call('/api/wallet/deposit', { method: 'POST', token: p4Token, body: { amount: 600, method: 'bKash' } });
+  check('deposit within player limit → 200', r.status === 200);
+  r = await call('/api/wallet/withdraw', { method: 'POST', token: p4Token, body: { amount: 150, method: 'bKash' } });
+  check('withdrawal above daily limit → 400', r.status === 400 && r.json?.error === 'daily_limit_exceeded', `HTTP ${r.status} ${r.json?.error}`);
+  await call('/api/admin/players/p004', { method: 'PATCH', token: aToken2, body: { limits: p4Before.limits } });
+
+  const balAdjBefore = (await call('/api/admin/players/p004', { token: aToken2 })).json.data.player.balance;
+  r = await call('/api/admin/players/p004/adjust', { method: 'POST', token: aToken2, body: { amount: 100, reason: 'smoke test credit' } });
+  check('manual balance credit adjustment', r.status === 200 && Math.abs(r.json.data.balance - (balAdjBefore + 100)) < 0.001);
+  r = await call('/api/admin/players/p004/adjust', { method: 'POST', token: aToken2, body: { amount: -100, reason: 'smoke test debit' } });
+  check('manual balance debit adjustment', r.status === 200 && Math.abs(r.json.data.balance - balAdjBefore) < 0.001);
+  r = await call('/api/admin/players/p004/adjust', { method: 'POST', token: aToken2, body: { amount: 50, reason: '' } });
+  check('adjustment requires a reason', r.status === 400);
+  r = await call('/api/admin/players/p004', { method: 'PATCH', token: aToken2, body: { kyc: 'verified', tags: ['vip', 'smoke'], note: 'smoke test note' } });
+  check('PATCH player KYC/tags/note', r.status === 200 && r.json.data.kyc === 'verified' && r.json.data.tags.includes('vip') && r.json.data.notes.some((n) => n.text === 'smoke test note'));
+  const noteId = r.json.data.notes[0].id;
+  await call('/api/admin/players/p004', { method: 'PATCH', token: aToken2, body: { kyc: p4Before.kyc, tags: p4Before.tags, removeNoteId: noteId } });
+  r = await call('/api/admin/players/export.csv', { token: aToken2, raw: true });
+  check('GET /api/admin/players/export.csv', r.status === 200 && (await r.text()).startsWith('player_id,name,'));
+
+  // bulk actions + transaction detail timeline
+  const balBulkBefore = (await call('/api/admin/players/p004', { token: aToken2 })).json.data.player.balance;
+  const wA = (await call('/api/wallet/withdraw', { method: 'POST', token: p4Token, body: { amount: 120, method: 'bKash' } })).json.data.transaction.id;
+  const wB = (await call('/api/wallet/withdraw', { method: 'POST', token: p4Token, body: { amount: 130, method: 'Nagad' } })).json.data.transaction.id;
+  r = await call('/api/admin/transactions/bulk', { method: 'POST', token: aToken2, body: { ids: [wA], action: 'approve' } });
+  check('bulk approve pending withdrawal', r.status === 200 && r.json.data.succeeded === 1);
+  r = await call('/api/admin/transactions/bulk', { method: 'POST', token: aToken2, body: { ids: [wB], action: 'reject', reason: 'smoke bulk reject' } });
+  check('bulk reject pending withdrawal', r.status === 200 && r.json.data.succeeded === 1);
+  r = await call('/api/admin/transactions/' + wA, { token: aToken2 });
+  check('GET /api/admin/transactions/:id returns timeline', r.status === 200 && r.json.data.timeline.length >= 2 && r.json.data.transaction.status === 'completed');
+  const balAfterBulk = (await call('/api/admin/players/p004', { token: aToken2 })).json.data.player.balance;
+  if (Math.abs(balAfterBulk - balBulkBefore) > 0.001) await call('/api/admin/players/p004/adjust', { method: 'POST', token: aToken2, body: { amount: balBulkBefore - balAfterBulk, reason: 'smoke test restore' } });
+
+  console.log('\n[14] Game management upgrades');
+  const g1Before = (await call('/api/admin/games?search=Fortune%20Tiger', { token: aToken2 })).json.data.games[0];
+  r = await call('/api/admin/games/' + g1Before.id, { method: 'PATCH', token: aToken2, body: { minBet: 20, maxBet: 2000, rtp: 96.25, image: '/img/game-candy.png', badge: 'TOP' } });
+  check('PATCH game edit fields (minBet/maxBet/rtp/image/badge)', r.status === 200 && r.json.data.minBet === 20 && r.json.data.maxBet === 2000 && r.json.data.rtp === 96.25 && r.json.data.image === '/img/game-candy.png' && r.json.data.badge === 'TOP');
+  r = await call('/api/admin/games/' + g1Before.id, { method: 'PATCH', token: aToken2, body: { minBet: g1Before.minBet, maxBet: g1Before.maxBet, rtp: g1Before.rtp, image: g1Before.image, badge: g1Before.badge } });
+  check('game edit restored', r.status === 200);
+  r = await call('/api/admin/games/bulk', { method: 'POST', token: aToken2, body: { action: 'disable', category: 'arcade' } });
+  check('bulk disable by category', r.status === 200 && r.json.data.changed > 0);
+  r = await call('/api/admin/games?category=arcade&status=disabled', { token: aToken2 });
+  check('bulk disabled games are disabled', r.json.data.games.length > 0 && r.json.data.games.every((g) => !g.enabled));
+  await call('/api/admin/games/bulk', { method: 'POST', token: aToken2, body: { action: 'enable', category: 'arcade' } });
+  const sortBefore = g1Before.sort;
+  r = await call('/api/admin/games/' + g1Before.id + '/move', { method: 'POST', token: aToken2, body: { direction: 'top' } });
+  const topList = (await call('/api/admin/games', { token: aToken2 })).json.data.games;
+  check('move game to top', r.status === 200 && topList[0].id === g1Before.id);
+  await call('/api/admin/games/' + g1Before.id, { method: 'PATCH', token: aToken2, body: { sort: sortBefore } });
+  r = await call('/api/admin/games/g015', { method: 'PATCH', token: aToken2, body: { featuredJili: false } });
+  check('featured on JILI quick toggle off', r.status === 200 && r.json.data.popular === false);
+  r = await call('/api/admin/games/g015', { method: 'PATCH', token: aToken2, body: { featuredJili: true } });
+  check('featured on JILI quick toggle on', r.status === 200 && r.json.data.popular === true && r.json.data.featuredJili === true);
+  r = await call('/api/admin/games?search=Super%20Ace', { token: aToken2 });
+  check('Super Ace still popular and pinned in player lobby', r.json.data.games[0]?.name === 'Super Ace' && r.json.data.games[0].popular === true && (await call('/api/games', { token: pToken })).json.data.games[0].id === 'g014');
+
+  console.log('\n[15] Announcements, promotions CRUD, audit, search');
+  r = await call('/api/admin/announcements', { method: 'POST', token: aToken2, body: { message: 'Smoke test banner', messageBn: 'স্মোক টেস্ট', tone: 'cyan', active: true } });
+  const annId = r.json?.data?.id;
+  check('POST announcement', r.status === 200 && Boolean(annId));
+  r = await call('/api/meta');
+  check('active announcement exposed in /api/meta', r.json.data.announcements.some((a) => a.id === annId));
+  r = await call('/api/admin/announcements/' + annId, { method: 'PATCH', token: aToken2, body: { active: false } });
+  check('PATCH announcement hide', r.status === 200 && r.json.data.active === false);
+  r = await call('/api/meta');
+  check('hidden announcement not in /api/meta', !r.json.data.announcements.some((a) => a.id === annId));
+  r = await call('/api/admin/announcements/' + annId, { method: 'DELETE', token: aToken2 });
+  check('DELETE announcement', r.status === 200);
+
+  r = await call('/api/admin/promotions', { method: 'POST', token: aToken2, body: { title: 'Smoke Promo', bonus: 250, wagering: 4, icon: '🧪', active: true } });
+  const smokePromoId = r.json?.data?.id;
+  check('POST promotion', r.status === 200 && Boolean(smokePromoId) && r.json.data.active === true);
+  r = await call('/api/promotions', { token: pToken });
+  check('active promotion visible to players', r.json.data.some((p) => p.id === smokePromoId));
+  r = await call('/api/admin/promotions/' + smokePromoId, { method: 'PATCH', token: aToken2, body: { active: false, bonus: 300 } });
+  check('PATCH promotion disable + edit', r.status === 200 && r.json.data.active === false && r.json.data.bonus === 300);
+  r = await call('/api/promotions', { token: pToken });
+  check('disabled promotion hidden from players', !r.json.data.some((p) => p.id === smokePromoId));
+  r = await call('/api/admin/promotions/' + smokePromoId, { method: 'DELETE', token: aToken2 });
+  check('DELETE promotion', r.status === 200);
+
+  r = await call('/api/admin/audit?action=balance_adjust&limit=5', { token: aToken2 });
+  check('GET /api/admin/audit filter by action', r.status === 200 && r.json.data.entries.length > 0 && r.json.data.entries.every((a) => a.action === 'balance_adjust') && Array.isArray(r.json.data.actions));
+  r = await call('/api/admin/search?q=rakib', { token: aToken2 });
+  check('GET /api/admin/search finds players', r.status === 200 && r.json.data.players.some((p) => p.username === 'rakib_hasan'));
+  r = await call('/api/admin/search?q=' + wdId, { token: aToken2 });
+  check('GET /api/admin/search finds transactions by id', r.status === 200 && r.json.data.transactions.some((t) => t.id === wdId));
+
+  console.log('\n[16] Operator role + maintenance mode');
+  r = await call('/api/admin/login', { method: 'POST', body: { password: 'operator123' } });
+  const opToken = r.json?.token;
+  check('operator login returns operator role', r.status === 200 && r.json?.adminRole === 'operator', `role=${r.json?.adminRole}`);
+  r = await call('/api/admin/settings', { method: 'PUT', token: opToken, body: { feeRate: 9 } });
+  check('operator cannot change settings → 403', r.status === 403, `HTTP ${r.status}`);
+  const wOp = (await call('/api/wallet/withdraw', { method: 'POST', token: p4Token, body: { amount: 140, method: 'bKash' } })).json.data.transaction.id;
+  r = await call('/api/admin/transactions/' + wOp + '/approve', { method: 'POST', token: opToken, body: {} });
+  check('operator cannot approve withdrawal → 403', r.status === 403 && r.json?.error === 'super_admin_required', `HTTP ${r.status}`);
+  r = await call('/api/admin/transactions/' + wOp + '/reject', { method: 'POST', token: opToken, body: { reason: 'operator reject test' } });
+  check('operator can reject withdrawal', r.status === 200 && r.json.data.transaction.status === 'rejected');
+  r = await call('/api/admin/deposits', { token: opToken });
+  check('operator can view deposits', r.status === 200);
+
+  r = await call('/api/admin/settings', { method: 'PUT', token: aToken2, body: { maintenance: true, maintenanceMessage: 'Smoke maintenance' } });
+  check('super admin enables maintenance mode', r.status === 200 && r.json.data.settings.maintenance === true);
+  r = await call('/api/games', { token: pToken });
+  check('player API returns 503 during maintenance', r.status === 503 && r.json?.error === 'maintenance', `HTTP ${r.status}`);
+  r = await call('/api/meta');
+  check('maintenance flag exposed in /api/meta', r.json.data.maintenance === true);
+  r = await call('/api/admin/settings', { method: 'PUT', token: aToken2, body: { maintenance: false, maintenanceMessage: '' } });
+  check('maintenance mode disabled again', r.status === 200 && r.json.data.settings.maintenance === false);
+  r = await call('/api/games', { token: pToken });
+  check('player API works again after maintenance', r.status === 200);
+
+  console.log('\n[17] Baji9-style payment pages + payment methods management');
+  r = await call('/api/payment-methods', { token: p4Token });
+  const pmList = r.json?.data?.methods || [];
+  check('GET /api/payment-methods returns enabled demo methods', r.status === 200 && pmList.length >= 4 && pmList.every((m) => m.enabled !== false && m.demo === true && typeof m.accountNumber === 'string' && typeof m.bonusPercent === 'number' && typeof m.feePercent === 'number'), pmList.map((m) => m.id).join(','));
+  r = await call('/api/admin/payment-methods', { token: aToken2 });
+  const bkash0 = r.json?.data?.find((m) => m.id === 'bkash');
+  check('GET /api/admin/payment-methods', r.status === 200 && Boolean(bkash0));
+  r = await call('/api/admin/payment-methods/bkash', { method: 'PATCH', token: aToken2, body: { accountNumber: '01700-000001', bonusPercent: 7.5, feePercent: 1.25, minAmount: 150, maxAmount: 40000 } });
+  check('PATCH payment method account/bonus/fee/limits', r.status === 200 && r.json.data.accountNumber === '01700-000001' && r.json.data.bonusPercent === 7.5 && r.json.data.feePercent === 1.25 && r.json.data.minAmount === 150);
+  r = await call('/api/payment-methods', { token: p4Token });
+  check('player payment methods reflect admin changes', r.json.data.methods.find((m) => m.id === 'bkash')?.accountNumber === '01700-000001');
+
+  const p4BalBeforePay = (await call('/api/auth/me', { token: p4Token })).json.user.balance;
+  r = await call('/api/payments/deposit', { method: 'POST', token: p4Token, body: { methodId: 'bkash', amount: 1000, senderNumber: '01711-111111' } });
+  const depPay = r.json?.data?.transaction;
+  check('POST /api/payments/deposit creates pending deposit with bonus snapshot', r.status === 200 && depPay.status === 'pending' && depPay.amount === 1000 && depPay.bonusPercent === 7.5 && depPay.bonusAmount === 75 && depPay.netAmount === 1062.5 && r.json.data.balance === p4BalBeforePay, `net=${depPay?.netAmount}`);
+  r = await call('/api/payments/deposit', { method: 'POST', token: p4Token, body: { methodId: 'bkash', amount: 100 } });
+  check('payment deposit below method min → 400', r.status === 400, `HTTP ${r.status}`);
+  r = await call('/api/admin/transactions/' + depPay.id + '/approve', { method: 'POST', token: aToken2, body: {} });
+  check('admin approve payment deposit credits amount + bonus', r.status === 200 && Math.abs(r.json.data.playerBalance - (p4BalBeforePay + 1062.5)) < 0.001, `balance=${r.json?.data?.playerBalance}`);
+  r = await call('/api/admin/transactions/' + depPay.id, { token: aToken2 });
+  check('approved payment deposit has timeline', r.status === 200 && r.json.data.transaction.status === 'completed' && r.json.data.timeline.length >= 2);
+
+  r = await call('/api/payments/withdraw', { method: 'POST', token: p4Token, body: { methodId: 'bkash', amount: 300, accountNumber: '01711-222222' } });
+  const wdPay = r.json?.data?.transaction;
+  check('POST /api/payments/withdraw creates pending withdrawal with fee/net', r.status === 200 && wdPay.status === 'pending' && wdPay.accountNumber === '01711-222222' && wdPay.feeAmount === 3.75 && wdPay.netAmount === 296.25, `fee=${wdPay?.feeAmount} net=${wdPay?.netAmount}`);
+  r = await call('/api/payments/withdraw', { method: 'POST', token: p4Token, body: { methodId: 'bkash', amount: 300 } });
+  check('payment withdraw requires account number → 400', r.status === 400 && r.json?.error === 'account_required');
+  r = await call('/api/admin/transactions/' + wdPay.id + '/reject', { method: 'POST', token: aToken2, body: { reason: 'smoke pay reject' } });
+  check('reject payment withdrawal refunds held amount', r.status === 200 && r.json.data.transaction.status === 'rejected');
+
+  r = await call('/api/admin/payment-methods/rocket', { method: 'PATCH', token: aToken2, body: { enabled: false } });
+  check('disable payment method', r.status === 200 && r.json.data.enabled === false);
+  r = await call('/api/payment-methods', { token: p4Token });
+  check('disabled payment method hidden from players', !r.json.data.methods.some((m) => m.id === 'rocket'));
+  r = await call('/api/payments/deposit', { method: 'POST', token: p4Token, body: { methodId: 'rocket', amount: 500 } });
+  check('deposit with disabled method → 400', r.status === 400);
+  await call('/api/admin/payment-methods/rocket', { method: 'PATCH', token: aToken2, body: { enabled: true } });
+  await call('/api/admin/payment-methods/bkash', { method: 'PATCH', token: aToken2, body: { accountNumber: bkash0.accountNumber, bonusPercent: bkash0.bonusPercent, feePercent: bkash0.feePercent, minAmount: bkash0.minAmount, maxAmount: bkash0.maxAmount } });
+
+  r = await call('/api/payments/records?type=deposit&status=approved', { token: p4Token });
+  check('GET /api/payments/records filters deposit + approved', r.status === 200 && r.json.data.records.some((t) => t.id === depPay.id) && r.json.data.records.every((t) => t.type === 'deposit' && t.status === 'completed'));
+  r = await call('/api/payments/records?type=withdrawal&status=rejected', { token: p4Token });
+  check('GET /api/payments/records filters withdrawal + rejected', r.status === 200 && r.json.data.records.some((t) => t.id === wdPay.id) && r.json.data.records.every((t) => t.type === 'withdrawal' && t.status === 'rejected'));
+  r = await call('/api/payments/records', { token: p4Token });
+  check('GET /api/payments/records summary present', r.status === 200 && typeof r.json.data.summary.pending === 'number' && typeof r.json.data.balance === 'number');
+
+  // restore p004 balance after the payment flow test
+  const p4BalNow = (await call('/api/auth/me', { token: p4Token })).json.user.balance;
+  if (Math.abs(p4BalNow - p4BalBeforePay) > 0.001) await call('/api/admin/players/p004/adjust', { method: 'POST', token: aToken2, body: { amount: p4BalBeforePay - p4BalNow, reason: 'smoke test restore payment balance' } });
+
+  console.log(`\n══════════════════════════════════════════\n  PASSED: ${passed}   FAILED: ${failed}\n══════════════════════════════════════════`);
+  if (failed) console.log('Failed checks:\n - ' + failures.join('\n - '));
+  await stopServer(server);
+  process.exit(failed ? 1 : 0);
+} catch (err) {
+  console.error('\nSmoke test crashed:', err);
+  await stopServer(server);
+  process.exit(2);
+}

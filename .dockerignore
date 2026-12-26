@@ -1,0 +1,29 @@
+# Secrets — never bake credentials into the image; pass them with env_file / -e
+.env
+.env.*
+!.env.production.example
+!.env.example
+
+# Runtime state (must live in the mounted volume, not in the image)
+data/
+*.log
+
+# Local tooling / docs / tests not needed at runtime
+node_modules/
+work/
+files/
+docs/
+tests/
+scripts/probe.js
+DEPLOY.md
+README.md
+nginx/
+deploy/
+docker-compose.yml
+Dockerfile
+.dockerignore
+.git/
+.gitignore
+*.md
+*.tmp
+.DS_Store

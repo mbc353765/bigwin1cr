@@ -1,0 +1,66 @@
+# Render Blueprint for BigWin1CR (Agsoft Games merchant app)
+# Docs: https://render.com/docs/blueprint-spec
+#
+# Deploy: push this repo to GitHub, then in Render choose
+#   New + -> Blueprint -> select this repository.
+# Set the secret environment variables in the Render dashboard after the
+# service is created (they are marked sync: false so no values live in git).
+services:
+  - type: web
+    name: bigwin1cr
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    plan: free
+    region: singapore
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: TZ
+        value: Asia/Dhaka
+      # Demo mode keeps every screen on the labelled synthetic dataset until
+      # Agsoft live credentials are configured and verified (npm run probe).
+      - key: DEMO_MODE
+        value: "true"
+      - key: TRUST_PROXY
+        value: "true"
+      - key: LOG_REQUESTS
+        value: "true"
+      # Admin panel credentials — set strong values in the Render dashboard.
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: SESSION_SECRET
+        generateValue: true
+      # Agsoft Games merchant API (server-side only).
+      - key: AGSOFT_MERCHANT_NAME
+        sync: false
+      - key: AGSOFT_MERCHANT_CODE
+        sync: false
+      - key: AGSOFT_USERNAME
+        sync: false
+      - key: AGSOFT_PASSWORD
+        sync: false
+      - key: AGSOFT_SECRET_KEY
+        sync: false
+      - key: AGSOFT_FEE_RATE
+        value: "6.00"
+      - key: AGSOFT_WALLET_MODE
+        value: single
+      - key: AGSOFT_ADMIN_URL
+        value: https://pre-admin.agsoftgames.com
+      - key: AGSOFT_NODE
+        value: asia
+      - key: AGSOFT_API_ASIA
+        value: https://pre-api-area.agsoftgames.com
+      - key: AGSOFT_API_US
+        value: https://pre-api-us.agsoftgames.com
+      - key: AGSOFT_API_SA
+        value: https://pre-api.agsoftgames.com
+      - key: AGSOFT_NODE_FALLBACK
+        value: "true"
+      - key: AGSOFT_CONTENT_PROCESSING_TYPE
+        value: JSON
+      - key: AGSOFT_TIMEOUT_MS
+        value: "12000"

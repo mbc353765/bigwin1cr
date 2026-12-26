@@ -1,0 +1,48 @@
+# ===========================================================================
+# AGSoft Play — Caddyfile (automatic HTTPS, used by docker compose --profile https)
+#
+#   DOMAIN and ADMIN_EMAIL come from agsoft-app/.env (docker compose reads it).
+#   Inside the compose network the app is reachable as `app:3000`; override with
+#   UPSTREAM=127.0.0.1:3000 if you run Caddy directly on the host instead.
+#
+#   DNS: point an A record for DOMAIN (and www.DOMAIN) to the VPS IP first.
+#   Caddy obtains + renews Let's Encrypt certificates automatically on ports
+#   80/443 (make sure ufw allows them and nothing else is listening on :80).
+# ===========================================================================
+
+{
+	email {$ADMIN_EMAIL:admin@example.com}
+	# Uncomment while testing with a staging cert (avoids Let's Encrypt rate limits):
+	# acme_ca https://acme-staging-v02.api.letsencrypt.org/directory
+}
+
+{$DOMAIN:localhost} {
+	encode zstd gzip
+
+	header {
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "SAMEORIGIN"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+
+	# Long cache for generated artwork (immutable filenames).
+	@img path /img/*
+	header @img Cache-Control "public, max-age=604800, immutable"
+
+	# Request body cap (JSON API only).
+	request_body {
+		max_size 2MB
+	}
+
+	# Reverse proxy to the Node app. Caddy sets X-Forwarded-For / -Proto / -Host
+	# automatically; the app honours them because TRUST_PROXY=true in compose.
+	reverse_proxy {$UPSTREAM:app:3000} {
+		flush_interval -1
+	}
+
+	log {
+		output stdout
+		format console
+	}
+}
