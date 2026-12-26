@@ -1,4 +1,4 @@
-# Render Blueprint for BigWin1CR (Agsoft Games merchant app)
+# Render Blueprint for BigUin1CR (Agsoft Games merchant app)
 # Docs: https://render.com/docs/blueprint-spec
 #
 # Deploy: push this repo to GitHub, then in Render choose
@@ -16,6 +16,8 @@ services:
     healthCheckPath: /api/health
     autoDeploy: true
     envVars:
+      - key: PORT
+        value: "10000"
       - key: NODE_ENV
         value: production
       - key: TZ
@@ -35,7 +37,7 @@ services:
         generateValue: true
       # Agsoft Games merchant API (server-side only).
       - key: AGSOFT_MERCHANT_NAME
-        sync: false
+        value: "test-FX TRADER MASUD"
       - key: AGSOFT_MERCHANT_CODE
         sync: false
       - key: AGSOFT_USERNAME
@@ -51,7 +53,7 @@ services:
       - key: AGSOFT_ADMIN_URL
         value: https://pre-admin.agsoftgames.com
       - key: AGSOFT_NODE
-        value: asia
+        value: sa
       - key: AGSOFT_API_ASIA
         value: https://pre-api-area.agsoftgames.com
       - key: AGSOFT_API_US
