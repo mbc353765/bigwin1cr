@@ -300,12 +300,12 @@ export function extractAgsoftList(data, depth = 0) {
   if (Array.isArray(data)) return { list: data, total: null, pageNum: null, pageSize: null };
   if (!data || typeof data !== 'object' || depth > 3) return { list: [], total: null, pageNum: null, pageSize: null };
   let list = null;
-  for (const key of ['list', 'records', 'rows', 'games', 'items', 'content', 'result', 'results', 'data']) {
+  for (const key of ['list', 'records', 'rows', 'games', 'gameItemList', 'categoryDataList', 'providerList', 'providers', 'items', 'content', 'result', 'results', 'data']) {
     const v = data[key];
     if (Array.isArray(v)) { list = v; break; }
   }
   if (!list) {
-    for (const key of ['list', 'records', 'rows', 'games', 'items', 'content', 'result', 'results', 'data', 'page']) {
+    for (const key of ['list', 'records', 'rows', 'games', 'gameItemList', 'categoryDataList', 'providerList', 'items', 'content', 'result', 'results', 'data', 'page']) {
       const v = data[key];
       if (v && typeof v === 'object' && !Array.isArray(v)) {
         const nested = extractAgsoftList(v, depth + 1);
@@ -346,8 +346,30 @@ export function normalizeAgsoftCategory(rawCategory, rawName = '') {
   return 'slots';
 }
 
+/** Agsoft category codes look like AG_HOT_JILI / AG_HOT_PG / HOT_EVO — derive the provider from them. */
+const PROVIDER_BY_CATEGORY = {
+  AG_HOT_PG: 'PGSoft', AG_HOT_PP: 'Pragmatic Play', AG_HOT_JILI: 'JILI', AG_HOT_WG: 'WG Games',
+  AG_HOT_CP: 'CP Games', AG_HOT_JDB: 'JDB', AG_HOT_FC: 'FC', AG_HOT_BG: 'BG', AG_HOT_TADA: 'TADA',
+  AG_HOT_HSD: 'HSD', HOT_EVO: 'Evoplay', HOT_CQ9: 'CQ9', HOT_OAKS: '3 Oaks Gaming',
+};
+export function providerFromCategoryCode(categoryCode) {
+  const c = String(categoryCode || '').trim().toUpperCase();
+  if (PROVIDER_BY_CATEGORY[c]) return PROVIDER_BY_CATEGORY[c];
+  const m = c.match(/^AG_HOT_([A-Z0-9]+)$/);
+  return m ? m[1] : '';
+}
+
+/** Agsoft expects currency codes like BD_BDT (country_currency). */
+export function providerCurrency(code) {
+  const c = String(code || '').trim().toUpperCase();
+  if (!c) return 'BD_BDT';
+  if (c.includes('_')) return c;
+  if (c === 'BDT') return 'BD_BDT';
+  return c;
+}
+
 /** Map one Agsoft game record to the app's internal game shape (no fabrication). */
-export function mapAgsoftGame(raw) {
+export function mapAgsoftGame(raw, ctx = {}) {
   if (!raw || typeof raw !== 'object') return null;
   const code = firstString(raw, ['gameCode', 'code', 'game_code', 'gameId', 'gameNo', 'id']);
   const name = firstString(raw, ['gameName', 'name', 'game_name', 'title', 'gameTitle', 'gameTitleEn']);
@@ -363,6 +385,10 @@ export function mapAgsoftGame(raw) {
     provider = String(providerRaw).trim();
   }
 
+  if (!provider && ctx.categoryCode) {
+    provider = providerFromCategoryCode(ctx.categoryCode);
+    providerCode = providerCode || provider;
+  }
   const categoryRaw = pickValue(raw, ['categoryName', 'category', 'gameCategoryName', 'gameCategory', 'categoryCode', 'gameTypeName', 'gameType', 'type']);
   const categoryText = categoryRaw && typeof categoryRaw === 'object'
     ? firstString(categoryRaw, ['categoryName', 'name', 'title', 'code', 'categoryCode', 'id'])
@@ -442,20 +468,21 @@ export function mapAgsoftCategory(raw) {
 
 export async function listProviders() { return request(ENDPOINTS.providers, {}); }
 export async function listCategories(params = {}) {
-  const cfg = getConfig();
   return request(ENDPOINTS.categories, {
-    lang: params.lang || env('AGSOFT_LANG', 'en'),
-    currencyCode: params.currencyCode || env('AGSOFT_CURRENCY', 'BDT'),
+    reqTraceId: 'trace-' + crypto.randomUUID(),
+    lang: params.lang || env('AGSOFT_LANG', 'bn'),
+    currencyCode: params.currencyCode || providerCurrency(env('AGSOFT_CURRENCY', 'BD_BDT')),
   });
 }
 export async function listGames(params = {}) {
-  const cfg = getConfig();
-  return request(ENDPOINTS.games, {
-    pageNum: params.pageNum || 1,
-    pageSize: params.pageSize || 50,
-    lang: params.lang || env('AGSOFT_LANG', 'en'),
-    currencyCode: params.currencyCode || env('AGSOFT_CURRENCY', 'BDT'),
-  });
+  const body = {
+    reqTraceId: 'trace-' + crypto.randomUUID(),
+    pageIndex: params.pageIndex || 1,
+    lang: params.lang || env('AGSOFT_LANG', 'bn'),
+    currencyCode: params.currencyCode || providerCurrency(env('AGSOFT_CURRENCY', 'BD_BDT')),
+  };
+  if (params.categoryCode) body.categoryCode = params.categoryCode;
+  return request(ENDPOINTS.games, body);
 }
 export async function listRecords({ pageNum = 1, pageSize = 50, startTime, endTime, sort = 'DESC' } = {}) {
   return request(ENDPOINTS.records, { pageNum, pageSize, reqData: { startTime, endTime }, sort });
@@ -465,7 +492,7 @@ export async function launchGame({ gameCode, playerId, currencyCode = 'BDT', lan
     reqTraceId: 'trace-' + crypto.randomUUID(),
     gameCode,
     playerId: String(playerId),
-    currencyCode,
+    currencyCode: providerCurrency(currencyCode),
     language,
     terminalType,
     ipAddress,
@@ -478,16 +505,16 @@ export async function forceLogout(playerId) {
   return request(ENDPOINTS.forceLogout, { reqTraceId: 'trace-' + crypto.randomUUID(), playerId: String(playerId) });
 }
 export async function cashBalance(playerId, currencyCode = 'BDT') {
-  return request(ENDPOINTS.cashBalance, { reqTraceId: 'trace-' + crypto.randomUUID(), playerId: String(playerId), currencyCode });
+  return request(ENDPOINTS.cashBalance, { reqTraceId: 'trace-' + crypto.randomUUID(), playerId: String(playerId), currencyCode: providerCurrency(currencyCode) });
 }
 export async function cashTransaction({ pageNum = 1, pageSize = 50, startTime, endTime, sort = 'DESC' } = {}) {
   return request(ENDPOINTS.cashTransaction, { reqTraceId: 'trace-' + crypto.randomUUID(), pageNum, pageSize, reqData: { startTime, endTime }, sort });
 }
 export async function cashDeposit({ playerId, amount, currencyCode = 'BDT', merchantTransactionId }) {
-  return request(ENDPOINTS.cashDeposit, { reqTraceId: 'trace-' + crypto.randomUUID(), playerId: String(playerId), currencyCode, amount: Number(amount).toFixed(2), merchantTransactionId });
+  return request(ENDPOINTS.cashDeposit, { reqTraceId: 'trace-' + crypto.randomUUID(), playerId: String(playerId), currencyCode: providerCurrency(currencyCode), amount: Number(amount).toFixed(2), merchantTransactionId });
 }
 export async function cashWithdraw({ playerId, amount, currencyCode = 'BDT', merchantTransactionId }) {
-  return request(ENDPOINTS.cashWithdraw, { reqTraceId: 'trace-' + crypto.randomUUID(), playerId: String(playerId), currencyCode, amount: Number(amount).toFixed(2), merchantTransactionId });
+  return request(ENDPOINTS.cashWithdraw, { reqTraceId: 'trace-' + crypto.randomUUID(), playerId: String(playerId), currencyCode: providerCurrency(currencyCode), amount: Number(amount).toFixed(2), merchantTransactionId });
 }
 
 export default {
@@ -495,6 +522,7 @@ export default {
   getConfig, nodeUrl, setNode, getNodeOverride, maskSecret, maskMerchantCode,
   signV5, buildSignedHeaders, request, probeLive, getLastProbe,
   mapAgsoftGame, mapAgsoftProvider, mapAgsoftCategory, normalizeAgsoftCategory, mapAgsoftOnline, extractAgsoftList,
+  providerFromCategoryCode, providerCurrency,
   listProviders, listCategories, listGames, listRecords, launchGame, forceLogout,
   cashBalance, cashTransaction, cashDeposit, cashWithdraw,
 };

@@ -20,7 +20,7 @@ const PUBLIC_DIR = path.join(APP_ROOT, 'public');
 const { app, handler } = createApp({ publicDir: PUBLIC_DIR });
 const DEMO_MODE = envBool('DEMO_MODE', true);
 const SYNC_INTERVAL_MS = Math.max(60 * 1000, envNum('AGSOFT_SYNC_INTERVAL_MS', 10 * 60 * 1000));
-const SYNC_MAX_GAMES = Math.min(2000, Math.max(50, envNum('AGSOFT_SYNC_MAX_GAMES', 500)));
+const SYNC_MAX_GAMES = Math.min(2000, Math.max(50, envNum('AGSOFT_SYNC_MAX_GAMES', 2000)));
 const SYNC_PAGE_SIZE = 50;
 const ADMIN_PASSWORD = env('ADMIN_PASSWORD', 'admin123');
 const ADMIN_PASSWORD_IS_DEFAULT = ADMIN_PASSWORD === 'admin123';
@@ -339,46 +339,58 @@ async function syncFromAgsoft(trigger = 'manual') {
     return finish({ ok: false, error: 'missing_credentials', code: null, msg: 'Agsoft credentials are not configured' });
   }
 
-  // 1) Paginate /game/v5/games until all pages (or the safety cap).
+  // 1) Categories first (Agsoft requires categoryCode on /game/v5/games), then the games of each category.
+  let liveCategories = [];
+  let lastNode = cfg.node;
+  try {
+    const catRes = await agsoft.listCategories();
+    if (catRes.node) lastNode = catRes.node;
+    if (catRes.ok) {
+      const parsedCats = agsoft.extractAgsoftList(catRes.data);
+      liveCategories = parsedCats.list.map(agsoft.mapAgsoftCategory).filter(Boolean);
+    } else if (catRes.code) {
+      console.warn(`[agsoft] categories list failed code=${catRes.code}`);
+    }
+  } catch (err) {
+    console.warn('[agsoft] categories list error:', err.message);
+  }
+
   const rawGames = [];
   const seenCodes = new Set();
-  let total = null;
   let pages = 0;
-  let lastNode = cfg.node;
-  const MAX_PAGES = Math.ceil(SYNC_MAX_GAMES / 10) + 1;
+  const categoryCodes = liveCategories.map((c) => c.code).filter(Boolean);
+  const groups = categoryCodes.length ? categoryCodes : [null];
 
-  for (let pageNum = 1; pageNum <= MAX_PAGES && rawGames.length < SYNC_MAX_GAMES; pageNum += 1) {
-    const res = await agsoft.listGames({ pageNum, pageSize: SYNC_PAGE_SIZE });
+  let stopped = false;
+  for (const categoryCode of groups) {
+    if (stopped) break;
+    const res = await agsoft.listGames({ pageIndex: 1, categoryCode });
     if (res.node) lastNode = res.node;
     if (!res.ok) {
-      return finish({ ok: false, error: res.error || 'agsoft_error', code: res.code || null, msg: res.msg || '', pages, node: lastNode });
+      if (!rawGames.length) {
+        return finish({ ok: false, error: res.error || 'agsoft_error', code: res.code || null, msg: res.msg || '', pages, node: lastNode });
+      }
+      console.warn(`[agsoft] games failed category=${categoryCode} code=${res.code}`);
+      continue;
     }
-    pages = pageNum;
+    pages += 1;
     const parsed = agsoft.extractAgsoftList(res.data);
-    if (Number.isFinite(parsed.total)) total = parsed.total;
-    const list = parsed.list;
-    if (!list.length) break;
-    let added = 0;
-    for (const item of list) {
-      const mapped = agsoft.mapAgsoftGame(item);
+    for (const item of parsed.list) {
+      const mapped = agsoft.mapAgsoftGame(item, { categoryCode });
       if (!mapped) continue;
       const key = String(mapped.code || mapped.name).toLowerCase();
       if (seenCodes.has(key)) continue;
       seenCodes.add(key);
       rawGames.push(mapped);
-      added += 1;
-      if (rawGames.length >= SYNC_MAX_GAMES) break;
+      if (rawGames.length >= SYNC_MAX_GAMES) { stopped = true; break; }
     }
-    if (added === 0) break;
-    if (total !== null && rawGames.length >= total) break;
-    if (total === null && list.length < SYNC_PAGE_SIZE) break;
   }
 
   if (!rawGames.length) {
     return finish({ ok: false, error: 'empty_game_list', code: null, msg: 'Agsoft returned no games — existing catalog kept', pages, node: lastNode });
   }
 
-  // 2) Providers + categories (best effort; failures keep the previous/games-derived data).
+  // 2) Providers (best effort; failures keep the games-derived provider list).
   let liveProviders = [];
   try {
     const provRes = await agsoft.listProviders();
@@ -407,19 +419,6 @@ async function syncFromAgsoft(trigger = 'manual') {
     const sb = Number.isFinite(b.sort) ? b.sort : Number.MAX_SAFE_INTEGER;
     return sa - sb || String(a.name).localeCompare(String(b.name));
   });
-
-  let liveCategories = [];
-  try {
-    const catRes = await agsoft.listCategories();
-    if (catRes.ok) {
-      const parsed = agsoft.extractAgsoftList(catRes.data);
-      liveCategories = parsed.list.map(agsoft.mapAgsoftCategory).filter(Boolean);
-    } else if (catRes.code) {
-      console.warn(`[agsoft] categories list failed code=${catRes.code} — using normalized game categories`);
-    }
-  } catch (err) {
-    console.warn('[agsoft] categories list error:', err.message);
-  }
 
   // 3) Replace the catalog with live games, preserving admin flags for previously synced games (by code).
   const prevLive = new Map();
