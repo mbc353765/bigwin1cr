@@ -1073,11 +1073,17 @@ async function fillDepositSheet(ctx, sheet) {
   body.innerHTML = `
     <div class="bw-dep-label">১. পেমেন্ট মেথড <em>সব DEMO / সিমুলেটেড</em></div>
     <div class="bw-dep-methods" id="bwDepMethods">
-      ${methods.map((m) => `<button class="bw-dep-method ${m.id === selected.id ? 'active' : ''}" type="button" data-dep-method="${esc(m.id)}" style="--pm:${esc(m.color || '#7c5cff')}">
-        <span class="pm-ico" aria-hidden="true">${esc(m.icon || '💳')}</span>
-        <span class="pm-txt"><b>${esc(m.name)}</b><small>${esc(m.nameBn || '')} · ${esc(m.accountType || '')}</small></span>
+      ${methods.map((m) => {
+        const logoKey = ['bkash', 'nagad', 'rocket', 'usdt'].find((k) => String(m.id || '').toLowerCase().includes(k) || String(m.name || '').toLowerCase().includes(k));
+        const logo = logoKey ? `/img/pay/${logoKey}.png` : '';
+        const short = (v) => { const n = Number(v || 0); return n >= 1000 ? `${Math.round(n / 100) / 10}K` : String(n); };
+        return `<button class="bw-dep-method ${m.id === selected.id ? 'active' : ''}" type="button" data-dep-method="${esc(m.id)}" style="--pm:${esc(m.color || '#7c5cff')}">
+        <span class="pm-check" aria-hidden="true">✓</span>
         ${m.bonusPercent ? `<span class="pm-bonus">+${esc(String(m.bonusPercent))}%</span>` : ''}
-      </button>`).join('')}
+        <span class="pm-logo">${logo ? `<img src="${logo}" alt="${esc(m.name)} logo" loading="lazy" />` : `<span class="pm-ico" aria-hidden="true">${esc(m.icon || '💳')}</span>`}</span>
+        <span class="pm-txt"><b>${esc(m.name)}</b><small>${esc(m.nameBn || '')} · ${esc(m.accountType || '')}</small><span class="pm-range">৳${short(m.minAmount)} – ৳${short(m.maxAmount)}</span></span>
+      </button>`;
+      }).join('')}
     </div>
     <div class="bw-dep-amount">
       <div class="bw-dep-label">২. অ্যামাউন্ট <em id="bwDepLimits"></em></div>

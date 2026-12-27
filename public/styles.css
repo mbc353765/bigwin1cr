@@ -1070,3 +1070,67 @@ table.table { width: 100%; border-collapse: collapse; font-size: 13px; min-width
   .provider-hero .ph-icon img { padding: 9px 8px; }
   .section-head h2 .sec-ico { width: 26px; height: 26px; border-radius: 9px; }
 }
+
+/* ===== Brand payment logos — pay method cards (deposit / withdraw) ===== */
+.pay-method {
+  gap: 7px; padding: 12px 12px 11px; border-radius: 18px; overflow: hidden;
+  background: linear-gradient(165deg, rgba(255, 255, 255, 0.075), rgba(255, 255, 255, 0.02));
+  border: 1px solid var(--line-strong);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 8px 20px rgba(0, 0, 0, 0.28);
+}
+.pay-method::before {
+  content: ""; position: absolute; left: 0; right: 0; top: 0; height: 3px;
+  background: linear-gradient(90deg, var(--pm, #7c5cff), color-mix(in srgb, var(--pm, #7c5cff) 25%, transparent));
+  opacity: 0.95;
+}
+.pay-method::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: radial-gradient(120% 80% at 100% 0%, color-mix(in srgb, var(--pm, #7c5cff) 20%, transparent), transparent 60%);
+  opacity: 0.6;
+}
+.pay-method .pm-logo {
+  position: relative; z-index: 1; width: 100%; height: 54px; border-radius: 13px;
+  display: flex; align-items: center; justify-content: center; padding: 8px 12px;
+  background: linear-gradient(180deg, #ffffff, #f4f6fb);
+  box-shadow: 0 6px 14px rgba(0, 0, 0, 0.3), inset 0 0 0 1px rgba(15, 23, 42, 0.06);
+}
+.pay-method .pm-logo img { max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; display: block; }
+.pay-method .pm-logo .pm-icon {
+  width: 34px; height: 34px; border-radius: 10px; font-size: 18px;
+  background: color-mix(in srgb, var(--pm, #7c5cff) 26%, #0b1022);
+}
+.pay-method .pm-body { position: relative; z-index: 1; gap: 1px; }
+.pay-method .pm-body b { font-size: 14px; letter-spacing: -0.01em; }
+.pay-method .pm-body small { font-size: 10.5px; }
+.pay-method .pm-range { font-size: 10px; font-weight: 800; color: var(--text-2); margin-top: 3px; white-space: nowrap; }
+.pay-method .pm-bonus {
+  top: 9px; right: 9px; z-index: 3; padding: 2px 7px; border-radius: 999px; font-size: 10px;
+  color: #06240f; background: linear-gradient(95deg, #86efac, #22c55e);
+  border: none; box-shadow: 0 3px 8px rgba(34, 197, 94, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.5);
+}
+.pay-method .pm-check {
+  position: absolute; top: 9px; left: 9px; z-index: 4; width: 21px; height: 21px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 12px; font-weight: 900; color: #241400;
+  background: linear-gradient(140deg, #fff3b0, #ffc94a);
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.65);
+  opacity: 0; transform: scale(0.5); transition: opacity 0.15s, transform 0.15s;
+}
+.pay-method.active {
+  border-color: color-mix(in srgb, var(--pm, #f5b942) 78%, #fff);
+  background: linear-gradient(165deg, color-mix(in srgb, var(--pm, #7c5cff) 28%, #161c34), rgba(16, 20, 38, 0.96));
+  box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--pm, #f5b942) 72%, transparent), 0 14px 30px rgba(0, 0, 0, 0.48), 0 0 26px color-mix(in srgb, var(--pm, #7c5cff) 28%, transparent);
+}
+.pay-method.active .pm-check { opacity: 1; transform: scale(1); }
+.pay-method.active .pm-logo { box-shadow: 0 6px 16px rgba(0, 0, 0, 0.34), 0 0 0 2px color-mix(in srgb, var(--pm, #f5b942) 55%, #fff), inset 0 0 0 1px rgba(15, 23, 42, 0.05); }
+@media (max-width: 760px) {
+  .pay-method { min-height: 146px; padding: 11px 10px 10px; }
+  .pay-method .pm-logo { height: 48px; padding: 7px 9px; }
+  .pay-method .pm-body b { font-size: 13.5px; }
+  .pay-method .pm-range { font-size: 9.5px; }
+}
+@media (max-width: 380px) {
+  .pay-method { min-height: 138px; padding: 10px 8px; }
+  .pay-method .pm-logo { height: 44px; }
+  .pay-method .pm-body b { font-size: 12.5px; }
+}

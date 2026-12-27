@@ -2280,3 +2280,63 @@
   .bw-profile-route .pf-ico { width: 58px; height: 58px; }
   .bw-profile-route .pf-ico .pf-svg { width: 28px; height: 28px; }
 }
+
+/* ===== Brand payment logos — deposit sheet cards (premium) ===== */
+.bw-dep-method {
+  flex-direction: column; align-items: stretch; gap: 7px; min-height: 112px;
+  padding: 10px 10px 9px; border-radius: 17px; overflow: hidden;
+  background: linear-gradient(165deg, rgba(255, 255, 255, 0.09), rgba(255, 255, 255, 0.022));
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 6px 16px rgba(0, 0, 0, 0.28);
+}
+.bw-dep-method::before {
+  left: 0; right: 0; top: 0; bottom: auto; width: auto; height: 3px;
+  background: linear-gradient(90deg, var(--pm, #7c5cff), color-mix(in srgb, var(--pm, #7c5cff) 25%, transparent));
+  box-shadow: none; opacity: 0.95;
+}
+.bw-dep-method::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: radial-gradient(120% 80% at 100% 0%, color-mix(in srgb, var(--pm, #7c5cff) 20%, transparent), transparent 60%);
+  opacity: 0.65;
+}
+.bw-dep-method .pm-logo {
+  position: relative; z-index: 1; width: 100%; height: 44px; border-radius: 12px;
+  display: flex; align-items: center; justify-content: center; padding: 6px 10px;
+  background: linear-gradient(180deg, #ffffff, #f4f6fb);
+  box-shadow: 0 5px 12px rgba(0, 0, 0, 0.3), inset 0 0 0 1px rgba(15, 23, 42, 0.06);
+}
+.bw-dep-method .pm-logo img { max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; display: block; }
+.bw-dep-method .pm-logo .pm-ico {
+  width: 30px; height: 30px; border-radius: 9px; font-size: 16px;
+  background: linear-gradient(150deg, color-mix(in srgb, var(--pm, #7c5cff) 80%, #fff), color-mix(in srgb, var(--pm, #7c5cff) 55%, #000));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+.bw-dep-method .pm-txt { position: relative; z-index: 1; gap: 1px; padding-right: 2px; }
+.bw-dep-method .pm-txt b { font-size: 13px; letter-spacing: -0.01em; }
+.bw-dep-method .pm-txt small { font-size: 9.5px; color: #b3bcd8; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bw-dep-method .pm-range { font-size: 9px; font-weight: 800; color: #d6ddf2; margin-top: 2px; white-space: nowrap; }
+.bw-dep-method .pm-bonus {
+  top: 7px; right: 7px; z-index: 3; font-size: 9px; padding: 2px 6px; border-radius: 999px;
+  color: #06240f; background: linear-gradient(95deg, #86efac, #22c55e);
+  box-shadow: 0 3px 8px rgba(34, 197, 94, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.5);
+}
+.bw-dep-method .pm-check {
+  position: absolute; top: 7px; left: 7px; z-index: 4; width: 19px; height: 19px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 11px; font-weight: 900; color: #241400;
+  background: linear-gradient(140deg, #fff3b0, #ffc94a);
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.65);
+  opacity: 0; transform: scale(0.5); transition: opacity 0.15s, transform 0.15s;
+}
+.bw-dep-method.active {
+  border-color: color-mix(in srgb, var(--pm, #ffc94a) 78%, #fff);
+  background: linear-gradient(165deg, color-mix(in srgb, var(--pm, #7c5cff) 30%, #161c34), #101426);
+  box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--pm, #ffc94a) 75%, transparent), 0 12px 26px rgba(0, 0, 0, 0.55), 0 0 24px color-mix(in srgb, var(--pm, #7c5cff) 28%, transparent);
+}
+.bw-dep-method.active .pm-check { opacity: 1; transform: scale(1); }
+.bw-dep-method.active .pm-logo { box-shadow: 0 5px 14px rgba(0, 0, 0, 0.32), 0 0 0 2px color-mix(in srgb, var(--pm, #ffc94a) 55%, #fff), inset 0 0 0 1px rgba(15, 23, 42, 0.05); }
+@media (min-width: 900px) {
+  .bw-dep-method { min-height: 132px; padding: 12px; }
+  .bw-dep-method .pm-logo { height: 52px; }
+  .bw-dep-method .pm-txt b { font-size: 13.5px; }
+}

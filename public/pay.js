@@ -9,14 +9,28 @@ function payTabs(active) {
   return `<div class="pay-tabs">${tabs.map(([k, l]) => `<a class="pay-tab ${active === k ? 'active' : ''}" href="#/${k}">${l}</a>`).join('')}</div>`;
 }
 
+const METHOD_LOGOS = { bkash: '/img/pay/bkash.png', nagad: '/img/pay/nagad.png', rocket: '/img/pay/rocket.png', usdt: '/img/pay/usdt.png' };
+function methodLogo(m) {
+  const key = Object.keys(METHOD_LOGOS).find((k) => String(m.id || '').toLowerCase().includes(k) || String(m.name || '').toLowerCase().includes(k));
+  return key ? METHOD_LOGOS[key] : '';
+}
+function shortMoney(n) {
+  const v = Number(n || 0);
+  return v >= 1000 ? `${Math.round(v / 100) / 10}K` : String(v);
+}
+
 function methodCards(methods, selectedId) {
-  return `<div class="pay-methods">${methods.map((m) => `
+  return `<div class="pay-methods">${methods.map((m) => {
+    const logo = methodLogo(m);
+    return `
     <button type="button" class="pay-method ${m.id === selectedId ? 'active' : ''}" data-method="${m.id}" style="--pm:${m.color || '#7c5cff'}">
-      <span class="pm-icon">${m.icon || '💳'}</span>
-      <span class="pm-body"><b>${m.name}</b><small>${m.nameBn || ''} · ${m.accountType || ''}</small></span>
+      <span class="pm-check" aria-hidden="true">✓</span>
       ${m.bonusPercent ? `<span class="pm-bonus">+${m.bonusPercent}%</span>` : ''}
+      <span class="pm-logo">${logo ? `<img src="${logo}" alt="${m.name} logo" loading="lazy" />` : `<span class="pm-icon">${m.icon || '💳'}</span>`}</span>
+      <span class="pm-body"><b>${m.name}</b><small>${m.nameBn || ''} · ${m.accountType || ''}</small><span class="pm-range">৳${shortMoney(m.minAmount)} – ৳${shortMoney(m.maxAmount)}</span></span>
       <span class="pm-fee">fee ${m.feePercent || 0}%</span>
-    </button>`).join('')}</div>`;
+    </button>`;
+  }).join('')}</div>`;
 }
 
 function copyBtn(text) {
