@@ -187,6 +187,19 @@ function normalize(s) {
     }
     if (added || migrated) s.meta.migrated = true;
   }
+  // Migration: expand JILI Popular section from the bundled catalog (one-time).
+  if (!s.meta.popularJiliV2 && Array.isArray(s.games)) {
+    try {
+      const catPath = path.join(path.dirname(fileURLToPath(import.meta.url)), 'ag-catalog.json');
+      const cat = JSON.parse(fs.readFileSync(catPath, 'utf8'));
+      const popCodes = new Set((Array.isArray(cat) ? cat : []).filter((g) => g.providerName === 'JILI' && g.popular).map((g) => String(g.code).toLowerCase()));
+      for (const g of s.games) {
+        if (g.provider === 'JILI' && popCodes.has(String(g.code || '').toLowerCase())) g.popular = true;
+      }
+      s.meta.popularJiliV2 = true;
+      s.meta.migrated = true;
+    } catch { /* ignore */ }
+  }
   // VIP config + claim state (LV666-style levels & tasks).
   if (ensureVip(s)) s.meta.migrated = true;
   // LV666-style bonus programs + grants/referrals/sign-in state (defaults merged, old stores migrated).
