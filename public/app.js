@@ -1,6 +1,6 @@
 /* BigWin1CR — player-facing SPA (vanilla JS, hash router) */
 import { renderPayPage } from './pay.js';
-import { bwShell, bwCard, bindCards, renderHomeLobby, initHome, paintBalance, recordRecent } from './home.js';
+import { bwShell, bwCard, bindCards, renderHomeLobby, initHome, paintBalance, recordRecent, providerLogoCode } from './home.js';
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 
@@ -259,11 +259,12 @@ async function renderProvider(slug) {
   const allProviders = (state.meta?.providers || PROVIDER_FALLBACK);
   const isJili = p.slug === 'jili';
   const meta = state.meta || {};
+  const provLogo = providerLogoCode({ name: p.name, slug: p.slug });
 
   const view = `
     <div class="row mb-2"><a class="btn btn-ghost btn-sm" href="#/lobby">← লবি / Lobby</a><span class="muted small">Provider / প্রোভাইডার</span></div>
     <section class="provider-hero" style="--pc:${esc(p.color)};--pc2:${esc(p.color2)}">
-      <div class="ph-icon">${esc(p.icon)}</div>
+      <div class="ph-icon">${provLogo ? `<img src="/img/ag/provider/${esc(provLogo)}.webp" alt="" loading="lazy" decoding="async" onerror="this.remove()" />` : esc(p.icon)}</div>
       <div class="grow">
         <div class="eyebrow">${isJili ? '🎯 DEDICATED PROVIDER PAGE' : 'PROVIDER'} · ${fmtNum(games.length)} GAMES</div>
         <h1>${esc(p.name)} <span>${esc(p.nameBn || '')}</span></h1>

@@ -54,10 +54,13 @@ function artFor(g) {
   if (g?.image && (String(g.image).startsWith('/img/ag/') || g.source === 'agsoft' || /^(https?:)?\/\//i.test(g.image))) {
     return { webp: g.image, png: g.image };
   }
+  // Live Agsoft games without a bundled cover fall back to a branded gradient poster
+  // (never to unrelated AI artwork). Demo games keep the local /img/home art.
+  if (g?.source === 'agsoft') return { webp: null, png: null };
   const slug = artSlug(g);
   if (slug) return { webp: `/img/home/${slug}.webp`, png: `/img/home/${slug}.png` };
-  if (g.image) return { webp: g.image, png: g.image };
-  const cat = ['slots', 'fish', 'live', 'table', 'crash', 'arcade'].includes(g.category) ? g.category : 'slots';
+  if (g?.image) return { webp: g.image, png: g.image };
+  const cat = ['slots', 'fish', 'live', 'table', 'crash', 'arcade'].includes(g?.category) ? g.category : 'slots';
   return { webp: `/img/cat-${cat}.jpg`, png: `/img/cat-${cat}.jpg` };
 }
 const providerClass = (name) => 'pb-' + String(name || '').toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -76,13 +79,32 @@ const PROVIDER_LOGO_BY_NAME = {
   hsd: 'AG_HOT_HSD',
   evoplay: 'HOT_EVO',
   cq9: 'HOT_CQ9',
-  oaks: 'HOT_OAKS',
+  oaks: 'HOT_OAKS', '3 oaks gaming': 'HOT_OAKS', '3 oaks': 'HOT_OAKS',
 };
-function providerLogoCode(p) {
+export function providerLogoCode(p) {
   const name = String(p?.name || '').trim().toLowerCase();
   const slug = String(p?.slug || '').trim().toLowerCase();
   return PROVIDER_LOGO_BY_NAME[name] || PROVIDER_LOGO_BY_NAME[slug] || null;
 }
+
+/* Vivid provider accents shared by cards, ribbons, hero badges and fallback posters. */
+const PROVIDER_STYLE = {
+  jili: ['#ff4d6d', '#7c2d12'], pgsoft: ['#ffb020', '#7c2d12'], 'pragmatic play': ['#ec4899', '#4c1d95'],
+  pragmatic: ['#ec4899', '#4c1d95'], evoplay: ['#ef4444', '#7f1d1d'], cq9: ['#22d3ee', '#164e63'],
+  '3 oaks gaming': ['#22c55e', '#14532d'], 'wg games': ['#8b5cf6', '#2e1065'], 'cp games': ['#f97316', '#7c2d12'],
+  tada: ['#3b82f6', '#1e3a8a'], jdb: ['#eab308', '#713f12'], fc: ['#ef4444', '#7f1d1d'],
+  bg: ['#14b8a6', '#134e4a'], hsd: ['#a855f7', '#4c1d95'],
+};
+function providerStyle(name) {
+  const key = String(name || '').trim().toLowerCase();
+  if (PROVIDER_STYLE[key]) return { c1: PROVIDER_STYLE[key][0], c2: PROVIDER_STYLE[key][1] };
+  let h = 0;
+  for (let i = 0; i < key.length; i += 1) h = (h * 31 + key.charCodeAt(i)) >>> 0;
+  const palettes = [['#7c5cff', '#1e1b4b'], ['#f43f5e', '#7c2d12'], ['#22d3ee', '#164e63'], ['#f59e0b', '#451a03'], ['#22c55e', '#14532d']];
+  const p = palettes[h % palettes.length];
+  return { c1: p[0], c2: p[1] };
+}
+const providerSlug = (name) => String(name || '').toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
 
 /* ------------------------------ balance ------------------------------ */
 export function paintBalance(ctx, balance) {
@@ -186,22 +208,33 @@ export function bwCard(ctx, g) {
   const { esc, catLabel } = ctx;
   const c = catLabel(g.category);
   const art = artFor(g);
+  const hasArt = Boolean(art?.webp);
   const favs = getFavs();
   const fav = favs.includes(g.id);
-  const g1 = (g.gradient && g.gradient[0]) || '#7c5cff';
-  const g2 = (g.gradient && g.gradient[1]) || '#1e1b4b';
-  return `<article class="bw-card ${fav ? 'is-fav' : ''}" data-game="${esc(g.id)}" tabindex="0" role="button" aria-label="Play ${esc(g.name)}">
-    <div class="bw-card-fallback" style="--g1:${esc(g1)};--g2:${esc(g2)}" aria-hidden="true"><span>${esc(g.icon || '🎮')}</span></div>
-    <img class="bw-card-art" src="${esc(art.webp)}" alt="" loading="lazy" decoding="async" onerror="this.remove()" />
+  const ps = providerStyle(g.provider);
+  const logo = providerLogoCode({ name: g.provider, slug: g.provider, code: g.providerCode });
+  const badgeRaw = String(g.badge || '').toUpperCase();
+  const badge = ['HOT', 'NEW', 'TOP'].includes(badgeRaw) ? badgeRaw : (g.popular ? 'HOT' : '');
+  const badgeIco = badge === 'HOT' ? '🔥' : badge === 'NEW' ? '✨' : badge === 'TOP' ? '👑' : '';
+  return `<article class="bw-card ${fav ? 'is-fav' : ''} ${hasArt ? 'has-art' : 'no-art'}" data-game="${esc(g.id)}" tabindex="0" role="button" aria-label="Play ${esc(g.name)}">
+    <div class="bw-card-artwrap">
+      <div class="bw-card-skeleton" aria-hidden="true"></div>
+      <div class="bw-card-fallback" style="--g1:${ps.c1};--g2:${ps.c2}" aria-hidden="true">
+        ${logo ? `<img class="bw-fb-logo" src="/img/ag/provider/${esc(logo)}.webp" alt="" loading="lazy" decoding="async" onerror="this.remove()" />` : `<span class="bw-fb-emoji">${esc(g.icon || '🎮')}</span>`}
+        <span class="bw-fb-name">${esc(g.name)}</span>
+      </div>
+      ${hasArt ? `<img class="bw-card-art" src="${esc(art.webp)}" alt="" loading="lazy" decoding="async" onload="this.classList.add('is-loaded');this.closest('.bw-card')?.classList.add('img-loaded')" onerror="this.closest('.bw-card')?.classList.add('img-error');this.remove()" />` : ''}
+    </div>
+    <div class="bw-card-shade" aria-hidden="true"></div>
     <div class="bw-card-top">
-      <span class="bw-prov-badge ${providerClass(g.provider)}">${esc(g.provider)}</span>
+      <span class="bw-prov-ribbon" style="--pb1:${ps.c1};--pb2:${ps.c2}">${esc(g.provider)}</span>
       <button class="bw-heart ${fav ? 'on' : ''}" type="button" data-fav="${esc(g.id)}" aria-label="${fav ? 'Remove from favourites' : 'Add to favourites'}" aria-pressed="${fav}">${fav ? '♥' : '♡'}</button>
     </div>
-    ${g.popular ? '<span class="bw-hot-flag">🔥 HOT</span>' : ''}
+    ${badge ? `<span class="bw-card-flag flag-${badge.toLowerCase()}">${badgeIco} ${badge}</span>` : ''}
     <div class="bw-card-play" aria-hidden="true">▶</div>
     <div class="bw-card-body">
       <div class="bw-card-name">${esc(g.name)}</div>
-      <div class="bw-card-sub"><i></i><span>${esc(g.provider)} · ${c.icon} ${esc(c.label)}</span></div>
+      <div class="bw-card-sub"><span class="bw-card-cat">${c.icon} ${esc(c.label)}</span></div>
     </div>
   </article>`;
 }
@@ -263,32 +296,85 @@ const FALLBACK_CATS = [
   { id: 'crash', label: 'Crash', labelBn: 'ক্র্যাশ', icon: '🚀' }, { id: 'arcade', label: 'Arcade', labelBn: 'আর্কেড', icon: '🎯' },
 ];
 
-const HERO_SLIDES = [
-  {
-    cls: 'slide-1', img: '/img/home/hero-banner.webp',
-    eyebrow: '🎰 BIGWIN1CR LOBBY · DEMO',
-    title: 'বড় জেতার <span class="gold">মুহূর্ত</span><br/>এখানেই শুরু',
-    sub: 'স্লট, ফিশ, লাইভ ক্যাসিনো ও ক্র্যাশ — ৫০+ গেম এক প্রিমিয়াম লবিতে।',
-    cta1: { label: '🎮 এখনই খেলুন', act: 'play-first' },
-    cta2: { label: '⬇️ ডিপোজিট', act: 'deposit' },
-  },
-  {
-    cls: 'slide-2', img: '/img/home/super-ace.webp',
-    eyebrow: '🔥 JILI #1 POPULAR',
-    title: 'SUPER ACE<br/><span class="gold">BIG WIN</span> মোড',
-    sub: 'গোল্ডেন ক্রাউন, রুবি জেম আর গ্রিন-গোল্ড গ্লো — JILI-এর সবচেয়ে জনপ্রিয় গেম।',
-    cta1: { label: '▶ Super Ace খেলুন', href: '#/game/g014' },
-    cta2: { label: 'JILI গেম →', href: '#/provider/jili' },
-  },
-  {
-    cls: 'slide-3', img: '/img/home/fortune-tiger.webp',
-    eyebrow: '🐯 PGSOFT FAVOURITE',
-    title: 'FORTUNE TIGER<br/><span class="pink">কয়েন বন্যা</span>',
-    sub: 'গোল্ডেন টাইগার, সোনার কয়েন আর লাকি স্পিন — প্রতিদিনের প্রিয় স্লট।',
-    cta1: { label: '▶ Fortune Tiger', href: '#/game/g001' },
-    cta2: { label: 'সব প্রোভাইডার', act: 'providers' },
-  },
-];
+/* Build the hero slides from the live catalog so every slide uses the real Agsoft cover. */
+function buildHeroSlides(allGames) {
+  const findGame = (names, codes = []) => {
+    for (const code of codes) {
+      const hit = allGames.find((g) => String(g.code || '').toLowerCase() === code.toLowerCase());
+      if (hit) return hit;
+    }
+    for (const name of names) {
+      const hit = allGames.find((g) => String(g.name || '').trim().toLowerCase() === name);
+      if (hit) return hit;
+    }
+    return null;
+  };
+  const defs = [
+    {
+      names: ['super ace'], codes: ['AG_WG_3040', 'AG_TADA_SuperAce_49'], theme: 'gold', tag: 'LOBBY #1 HIT',
+      sub: 'Golden crown, ruby gems & big-win free spins — the lobby favourite.',
+      fallback: { title: 'Super Ace', provider: 'JILI', cover: '/img/home/super-ace.webp' },
+    },
+    {
+      names: ['gates of olympus'], codes: ['AG_PRAGMATIC_VS20OLYMPGATE'], theme: 'violet', tag: 'ZEUS MULTIPLIERS',
+      sub: 'Zeus strikes with lightning multipliers and godly free spins.',
+      fallback: { title: 'Gates of Olympus', provider: 'Pragmatic Play', cover: '/img/home/gates-of-olympus.webp' },
+    },
+    {
+      names: ['sweet bonanza'], codes: ['AG_PRAGMATIC_VS20FRUITSW'], theme: 'pink', tag: 'CANDY CASCADE',
+      sub: 'Candy cascades, lollipop bombs and 100x free-spin multipliers.',
+      fallback: { title: 'Sweet Bonanza', provider: 'Pragmatic Play', cover: '/img/home/sweet-bonanza.webp' },
+    },
+    {
+      names: ['fortune tiger'], codes: ['126', 'AG_WG_3031'], theme: 'orange', tag: 'PGSOFT FAVOURITE',
+      sub: 'Golden tiger, lucky coins and daily jackpot thrills.',
+      fallback: { title: 'Fortune Tiger', provider: 'PGSoft', cover: '/img/home/fortune-tiger.webp' },
+    },
+    {
+      names: ['money coming 2', 'money coming'], codes: ['AG_TADA_MONEYCOMING2_543V2', 'AG_JILI_200401', 'AG_TADA_MoneyComing_51'], theme: 'green', tag: 'FAN FAVOURITE',
+      sub: 'Stack the cash reels and chase the rising multiplier.',
+      fallback: { title: 'Money Coming 2', provider: 'JILI', cover: '/img/home/money-coming.webp' },
+    },
+  ];
+  const slides = [];
+  for (const d of defs) {
+    let g = findGame(d.names, d.codes);
+    // Prefer a game in the same family that actually has a real bundled cover.
+    if (g && !artFor(g)?.webp) {
+      const alt = allGames.find((x) => d.names.some((n) => String(x.name || '').toLowerCase().startsWith(n)) && artFor(x)?.webp);
+      if (alt) g = alt;
+    }
+    const art = g ? artFor(g) : null;
+    const realCover = Boolean(art?.webp && String(art.webp).startsWith('/img/ag/'));
+    const cover = art?.webp || d.fallback.cover;
+    const rawTitle = String(g?.name || '').trim();
+    const codeLikeTitle = !rawTitle || /^[A-Z0-9 _-]*\d[A-Z0-9 _-]*$/.test(rawTitle);
+    slides.push({
+      theme: d.theme, tag: d.tag, sub: d.sub, cover, realCover,
+      title: codeLikeTitle ? d.fallback.title : rawTitle,
+      provider: g?.provider || d.fallback.provider,
+      href: g ? `#/game/${encodeURIComponent(g.id)}` : '#/lobby',
+      providerHref: `#/provider/${providerSlug(g?.provider || d.fallback.provider)}`,
+    });
+  }
+  return slides;
+}
+
+function railSection(ctx, { id, icon, title, subtitle, count, linkHtml, games, emptyText, emptyIcon = '🎮' }) {
+  const { esc, fmtNum } = ctx;
+  return `<section class="bw-rail-sec" id="${esc(id)}">
+    <div class="bw-rail-head">
+      <div class="bw-rail-title">
+        <span class="bw-rail-ico" aria-hidden="true">${icon}</span>
+        <div><h2>${esc(title)} <span class="bw-rail-count">${fmtNum(count)}</span></h2><p>${esc(subtitle)}</p></div>
+      </div>
+      ${linkHtml || ''}
+    </div>
+    ${games.length
+      ? `<div class="bw-rail" role="list">${games.map((g) => bwCard(ctx, g)).join('')}</div>`
+      : `<div class="bw-rail bw-rail-empty"><div class="bw-rail-empty-card"><span>${emptyIcon}</span><b>${esc(emptyText || 'No games yet')}</b><small>Tap any game card to play and it will appear here.</small></div></div>`}
+  </section>`;
+}
 
 const SECTION_TITLES = {
   popular: ['🔥', 'হট গেম', 'Hot right now'],
@@ -338,8 +424,10 @@ export async function renderHomeLobby(ctx, opts = {}) {
 
   const prov = lobby.provider || 'all';
   if (prov !== 'all') games = games.filter((g) => g.provider === prov);
+  const group = lobby.group || '';
+  if (group === 'livecrash') games = games.filter((g) => g.category === 'live' || g.category === 'crash');
   const q = String(lobby.search || '').trim().toLowerCase();
-  if (q) games = games.filter((g) => `${g.name} ${g.nameBn || ''} ${g.provider} ${g.category}`.toLowerCase().includes(q));
+  if (q) games = games.filter((g) => `${g.name} ${g.nameBn || ''} ${g.provider} ${g.category} ${g.code || ''}`.toLowerCase().includes(q));
   const sort = lobby.sort || 'popular';
   if (sort === 'name') games.sort((a, b) => String(a.name).localeCompare(String(b.name)));
   else if (sort === 'rtp') games.sort((a, b) => (b.rtp || 0) - (a.rtp || 0));
@@ -355,25 +443,47 @@ export async function renderHomeLobby(ctx, opts = {}) {
     <div class="bw-marquee-track"><div class="bw-marquee-inner">${[...marqueeItems, ...marqueeItems].join('')}</div></div>
   </div>`;
 
-  /* hero carousel */
-  const heroHtml = `<section class="bw-hero" id="bwHero" aria-label="Promotions carousel">
-    <span class="bw-hero-tag"><i></i> DEMO LIVE</span>
+  /* hero carousel — real Agsoft covers with premium gradient frames */
+  const heroSlides = buildHeroSlides(allGames);
+  const providerTotal = (meta.providers || ctx.PROVIDER_FALLBACK || []).length;
+  const heroHtml = `<section class="bw-hero" id="bwHero" aria-label="Featured games carousel">
+    <span class="bw-hero-tag"><i></i> LIVE LOBBY</span>
     <div class="bw-hero-slides">
-      ${HERO_SLIDES.map((s, i) => `<div class="bw-hero-slide ${s.cls} ${i === 0 ? 'active' : ''}" data-slide="${i}">
-        <img src="${s.img}" alt="" ${i === 0 ? '' : 'loading="lazy"'} onerror="this.remove()" />
-        <div class="bw-hero-copy">
-          <span class="bw-hero-eyebrow">${esc(s.eyebrow)}</span>
-          <h1 class="bw-hero-title">${s.title}</h1>
-          <p class="bw-hero-sub">${esc(s.sub)}</p>
-          <div class="bw-hero-cta">
-            ${s.cta1.href ? `<a class="bw-btn-gold" href="${s.cta1.href}">${esc(s.cta1.label)}</a>` : `<button class="bw-btn-gold" type="button" data-hero-act="${s.cta1.act}">${esc(s.cta1.label)}</button>`}
-            ${s.cta2.href ? `<a class="bw-btn-ghost" href="${s.cta2.href}">${esc(s.cta2.label)}</a>` : `<button class="bw-btn-ghost" type="button" data-hero-act="${s.cta2.act}">${esc(s.cta2.label)}</button>`}
+      ${heroSlides.map((s, i) => {
+        const ps = providerStyle(s.provider);
+        return `<div class="bw-hero-slide theme-${s.theme} ${i === 0 ? 'active' : ''}" data-slide="${i}">
+          <img class="bw-hero-bg" src="${esc(s.cover)}" alt="" aria-hidden="true" ${i === 0 ? '' : 'loading="lazy"'} decoding="async" onerror="this.remove()" />
+          <div class="bw-hero-glow" aria-hidden="true"></div>
+          <div class="bw-hero-copy">
+            <span class="bw-hero-eyebrow">${s.realCover ? '🔥' : '🎰'} ${esc(s.tag)}</span>
+            <h1 class="bw-hero-title">${esc(s.title)}</h1>
+            <div class="bw-hero-meta">
+              <span class="bw-hero-prov" style="--pb1:${ps.c1};--pb2:${ps.c2}">${esc(s.provider)}</span>
+              <span class="bw-hero-live"><i></i> LIVE</span>
+            </div>
+            <p class="bw-hero-sub">${esc(s.sub)}</p>
+            <div class="bw-hero-cta">
+              <a class="bw-btn-gold" href="${esc(s.href)}">▶ PLAY NOW</a>
+              <a class="bw-btn-ghost" href="${esc(s.providerHref)}">More ${esc(s.provider)} →</a>
+            </div>
+            <div class="bw-hero-stats">
+              <span><b>${fmtNum(allGames.length)}+</b> Games</span>
+              <span><b>${fmtNum(providerTotal)}</b> Providers</span>
+              <span><b>24/7</b> Live</span>
+            </div>
           </div>
-        </div>
-      </div>`).join('')}
+          <div class="bw-hero-poster">
+            <div class="bw-hero-poster-frame">
+              <img src="${esc(s.cover)}" alt="${esc(s.title)} cover" ${i === 0 ? '' : 'loading="lazy"'} decoding="async" onerror="this.closest('.bw-hero-poster').classList.add('no-img');this.remove()" />
+              <span class="bw-hero-poster-shine" aria-hidden="true"></span>
+            </div>
+            <span class="bw-hero-poster-badge">${s.realCover ? 'REAL COVER' : 'HOT PICK'}</span>
+          </div>
+        </div>`;
+      }).join('')}
     </div>
     <div class="bw-hero-dots" role="tablist">
-      ${HERO_SLIDES.map((s, i) => `<button class="bw-hero-dot ${i === 0 ? 'active' : ''}" type="button" data-hero-dot="${i}" aria-label="Slide ${i + 1}"></button>`).join('')}
+      ${heroSlides.map((s, i) => `<button class="bw-hero-dot ${i === 0 ? 'active' : ''}" type="button" data-hero-dot="${i}" aria-label="Slide ${i + 1}: ${esc(s.title)}"></button>`).join('')}
     </div>
   </section>`;
 
@@ -394,37 +504,100 @@ export async function renderHomeLobby(ctx, opts = {}) {
     </button>`).join('')}
   </div>`;
 
-  /* providers strip */
+  /* providers strip — 13 bundled provider logos in a colourful horizontal rail */
   const providers = meta.providers || ctx.PROVIDER_FALLBACK || [];
   const providerCounts = data.providerCounts || {};
-  const liveCatalog = meta.catalogSource === 'agsoft' || meta.demoMode === false;
-  const provHtml = `<div class="bw-sec"><h2>প্রোভাইডার <span class="bw-count">${providers.length} PROVIDERS</span></h2>
+  const provHtml = `<div class="bw-sec bw-sec-providers"><h2>🏢 প্রোভাইডার <span class="bw-count">${providers.length} PROVIDERS</span></h2>
       <button class="bw-sec-link" type="button" data-bw-open="providers">সব দেখুন →</button></div>
-    <div class="bw-providers">
+    <div class="bw-providers" role="list">
       ${providers.map((p) => {
-        const logo = liveCatalog ? providerLogoCode(p) : null;
-        return `<a class="bw-prov" href="#/provider/${esc(p.slug)}" style="--pc:${esc(p.color || '#7c5cff')};--pc2:${esc(p.color2 || '#1e1b4b')}">
-        <span class="bw-prov-ico${logo ? ' has-logo' : ''}" aria-hidden="true">${esc(p.icon || '🎮')}${logo ? `<img class="bw-prov-logo" src="/img/ag/provider/${esc(logo)}.webp" alt="" loading="lazy" decoding="async" onerror="this.remove()" />` : ''}</span>
-        <b>${esc(p.name)}</b>
-        <small><em>${fmtNum(providerCounts[p.name] ?? 0)}</em> games</small>
+        const logo = providerLogoCode(p);
+        return `<a class="bw-prov" href="#/provider/${esc(p.slug)}" style="--pc:${esc(p.color || '#7c5cff')};--pc2:${esc(p.color2 || '#1e1b4b')}" role="listitem">
+        <span class="bw-prov-ico${logo ? ' has-logo' : ''}" aria-hidden="true">
+          <span class="bw-prov-emoji">${esc(p.icon || '🎮')}</span>
+          ${logo ? `<img class="bw-prov-logo" src="/img/ag/provider/${esc(logo)}.webp" alt="" loading="lazy" decoding="async" onerror="this.remove()" />` : ''}
+        </span>
+        <span class="bw-prov-info"><b>${esc(p.name)}</b><small><em>${fmtNum(providerCounts[p.name] ?? 0)}</em> games</small></span>
       </a>`;
       }).join('')}
     </div>`;
 
   /* section head + tools */
   let headTitle, headIcon;
-  if (view === 'all') {
+  if (group === 'livecrash') { headIcon = '🎥'; headTitle = 'Live & Crash'; }
+  else if (view === 'all') {
     const c = cats.find((x) => x.id === lobby.category);
     headIcon = c ? c.icon : '🎮';
-    headTitle = c ? `${c.label} · ${c.labelBn || ''}` : 'সব গেম';
+    headTitle = c ? `${c.label} · ${c.labelBn || ''}` : 'All Games';
   } else {
     const [ico, bn] = SECTION_TITLES[view];
     headIcon = ico; headTitle = bn;
   }
-  const isFiltered = view !== 'all' || (lobby.category && lobby.category !== 'all') || prov !== 'all' || q !== '';
+  const isFiltered = view !== 'all' || (lobby.category && lobby.category !== 'all') || prov !== 'all' || q !== '' || Boolean(group);
+  const showSections = view === 'all' && !q && prov === 'all' && (!lobby.category || lobby.category === 'all') && !group;
   const providerNames = data.providers || providers.map((p) => p.name);
+
+  /* premium horizontal rails on the default lobby view */
+  let railsHtml = '';
+  if (showSections) {
+    const byId = new Map(allGames.map((g) => [g.id, g]));
+    const superFirst = (list) => {
+      const sa = list.find((g) => g.name === 'Super Ace');
+      return sa ? [sa, ...list.filter((g) => g !== sa)] : list;
+    };
+    const popularAll = superFirst(allGames.filter((g) => g.popular));
+    const provKey = (g) => String(g.provider || '').toLowerCase();
+    const jiliAll = allGames.filter((g) => provKey(g).includes('jili'));
+    const pgAll = allGames.filter((g) => provKey(g).includes('pgsoft') || provKey(g).includes('pg soft') || provKey(g).includes('pocket'));
+    const ppAll = allGames.filter((g) => provKey(g).includes('pragmatic'));
+    const liveCrashAll = allGames.filter((g) => g.category === 'live' || g.category === 'crash');
+    const recentGames = recentIds.map((id) => byId.get(id)).filter(Boolean);
+    const seeAll = (attrs, label = 'See all →') => `<button class="bw-rail-link" type="button" ${attrs}>${label}</button>`;
+    railsHtml = [
+      railSection(ctx, {
+        id: 'railPopular', icon: '🔥', title: 'Popular', subtitle: 'Super Ace leads the hottest picks right now',
+        count: popularAll.length, games: popularAll.slice(0, 18),
+        linkHtml: seeAll('data-bw-tile="1" data-view="popular" data-scroll="0"'),
+      }),
+      railSection(ctx, {
+        id: 'railJili', icon: '🎯', title: 'JILI Games', subtitle: 'Arcade-style slots, fishing & big-win favourites',
+        count: jiliAll.length, games: jiliAll.slice(0, 16),
+        linkHtml: `<a class="bw-rail-link" href="#/provider/jili">See all →</a>`,
+        emptyText: 'No JILI games in this catalog', emptyIcon: '🎯',
+      }),
+      railSection(ctx, {
+        id: 'railPg', icon: '🐯', title: 'PGSoft', subtitle: 'Pocket Games Soft — cinematic slot adventures',
+        count: pgAll.length, games: pgAll.slice(0, 16),
+        linkHtml: `<a class="bw-rail-link" href="#/provider/pgsoft">See all →</a>`,
+        emptyText: 'No PGSoft games in this catalog', emptyIcon: '🐯',
+      }),
+      railSection(ctx, {
+        id: 'railPp', icon: '🍬', title: 'Pragmatic Play', subtitle: 'Gates of Olympus, Sweet Bonanza & megaways hits',
+        count: ppAll.length, games: ppAll.slice(0, 16),
+        linkHtml: `<a class="bw-rail-link" href="#/provider/pragmatic-play">See all →</a>`,
+        emptyText: 'No Pragmatic Play games in this catalog', emptyIcon: '🍬',
+      }),
+      railSection(ctx, {
+        id: 'railLiveCrash', icon: '🎥', title: 'Live & Crash', subtitle: 'Live tables, game shows and crash multipliers',
+        count: liveCrashAll.length, games: liveCrashAll.slice(0, 16),
+        linkHtml: seeAll('data-bw-rail-group="livecrash"'),
+        emptyText: 'No live or crash games in this catalog', emptyIcon: '🎥',
+      }),
+      railSection(ctx, {
+        id: 'railRecent', icon: '🕘', title: 'Recently Played', subtitle: 'Jump straight back into your last games',
+        count: recentGames.length, games: recentGames.slice(0, 12),
+        linkHtml: seeAll('data-bw-tile="1" data-view="recent" data-scroll="0"'),
+        emptyText: 'No recent games yet', emptyIcon: '🕘',
+      }),
+    ].join('');
+  }
+
+  /* all-games grid (capped for fast first paint, with Load more) */
+  const limit = Math.max(60, Number(lobby.limit) || 96);
+  const shownGames = games.slice(0, limit);
   const gridHtml = games.length
-    ? `<div class="bw-grid" id="bwGrid">${games.map((g) => bwCard(ctx, g)).join('')}</div>`
+    ? `<div class="bw-grid" id="bwGrid">${shownGames.map((g) => bwCard(ctx, g)).join('')}</div>
+       ${games.length > shownGames.length ? `<div class="bw-loadmore"><button class="bw-loadmore-btn" type="button" data-bw-more="1"><span>⌄ Load more games</span><small>Showing ${fmtNum(shownGames.length)} of ${fmtNum(games.length)}</small></button></div>` : ''}`
     : `<div class="bw-empty-view">
         <div class="big">${view === 'favourites' ? '💔' : view === 'recent' ? '🕘' : '🔍'}</div>
         <b>${view === 'favourites' ? 'এখনো কোনো ফেভারিট নেই' : view === 'recent' ? 'সাম্প্রতিক কোনো গেম নেই' : 'কোনো গেম পাওয়া যায়নি'}</b>
@@ -437,9 +610,10 @@ export async function renderHomeLobby(ctx, opts = {}) {
     ${heroHtml}
     ${tilesHtml}
     ${provHtml}
-    <div class="bw-sec" id="bwGames">
+    ${railsHtml}
+    <div class="bw-sec bw-sec-games" id="bwGames">
       <h2>${headIcon} ${esc(headTitle)} <span class="bw-count">${fmtNum(games.length)} GAMES</span></h2>
-      ${isFiltered ? '<button class="bw-sec-link" type="button" data-bw-tile="1" data-view="all" data-cat="all">সব গেম →</button>' : '<a class="bw-sec-link" href="#/promotions">🎁 অফার দেখুন →</a>'}
+      ${isFiltered ? '<button class="bw-sec-link" type="button" data-bw-tile="1" data-view="all" data-cat="all" data-scroll="0">সব গেম →</button>' : '<a class="bw-sec-link" href="#/promotions">🎁 অফার দেখুন →</a>'}
     </div>
     <div class="bw-tools">
       <label class="bw-search"><span aria-hidden="true">🔍</span><input id="gameSearch" type="search" inputmode="search" placeholder="গেম বা প্রোভাইডার খুঁজুন…" value="${esc(lobby.search || '')}" aria-label="Search games" /></label>
@@ -455,7 +629,9 @@ export async function renderHomeLobby(ctx, opts = {}) {
       </select>
     </div>
     ${gridHtml}
-    <div class="bw-demo-note"><span aria-hidden="true">🧪</span><div><b>DEMO LOBBY:</b> BigWin1CR-এর সব গেম, ব্যালেন্স, বোনাস ও লেনদেন এই অ্যাপের ডেমো ডেটাসেটের — আসল Agsoft ডেটা বা আসল টাকা নয়। ${meta.demoMode === false ? 'লাইভ মোড চালু আছে।' : ''}</div></div>
+    <div class="bw-demo-note"><span aria-hidden="true">${meta.demoMode === false ? '🛰️' : '🧪'}</span><div>${meta.demoMode === false
+      ? '<b>LIVE LOBBY:</b> Agsoft লাইভ ক্যাটালগ থেকে রিয়েল গেম কভারসহ গেম দেখানো হচ্ছে। ব্যালেন্স, বোনাস ও লেনদেন এই অ্যাপের নিজস্ব ডেটাসেট থেকে আসছে।'
+      : '<b>DEMO LOBBY:</b> BigWin1CR-এর সব গেম, ব্যালেন্স, বোনাস ও লেনদেন এই অ্যাপের ডেমো ডেটাসেটের — আসল Agsoft ডেটা বা আসল টাকা নয়।'}</div></div>
   `;
 
   if (canPatch) {
@@ -504,6 +680,8 @@ export async function renderHomeLobby(ctx, opts = {}) {
   const onTile = (el) => {
     const v = el.dataset.view;
     const c = el.dataset.cat;
+    state.lobby.group = '';
+    state.lobby.limit = 96;
     if (v === 'all' && c === 'all') { state.lobby.view = 'all'; state.lobby.category = 'all'; }
     else if (v) { state.lobby.view = v; state.lobby.category = 'all'; }
     else if (c) { state.lobby.view = 'all'; state.lobby.category = c; }
@@ -517,6 +695,25 @@ export async function renderHomeLobby(ctx, opts = {}) {
   };
   root.querySelectorAll('[data-bw-tile]').forEach((el) => el.addEventListener('click', () => onTile(el)));
 
+  /* rail "See all" for Live & Crash and Load more */
+  root.querySelectorAll('[data-bw-rail-group]').forEach((el) => el.addEventListener('click', () => {
+    state.lobby.group = el.dataset.bwRailGroup;
+    state.lobby.view = 'all';
+    state.lobby.category = 'all';
+    state.lobby.provider = 'all';
+    state.lobby.search = '';
+    state.lobby.limit = 96;
+    renderHomeLobby(ctx, { keepScroll: true }).then(() => {
+      const gamesEl = document.getElementById('bwGames');
+      if (gamesEl) window.scrollTo({ top: Math.max(0, gamesEl.getBoundingClientRect().top + window.scrollY - 64), behavior: 'smooth' });
+    });
+  }));
+  const moreBtn = root.querySelector('[data-bw-more]');
+  if (moreBtn) moreBtn.addEventListener('click', () => {
+    state.lobby.limit = (Number(state.lobby.limit) || 96) + 96;
+    renderHomeLobby(ctx, { keepScroll: true });
+  });
+
   /* search / filters */
   let timer;
   const searchEl = document.getElementById('gameSearch');
@@ -525,6 +722,8 @@ export async function renderHomeLobby(ctx, opts = {}) {
       clearTimeout(timer);
       timer = setTimeout(() => {
         state.lobby.search = e.target.value.trim();
+        state.lobby.group = '';
+        state.lobby.limit = 96;
         renderHomeLobby(ctx, { keepScroll: true }).then(() => {
           const i = document.getElementById('gameSearch');
           if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); }
@@ -533,9 +732,9 @@ export async function renderHomeLobby(ctx, opts = {}) {
     });
   }
   const pf = document.getElementById('providerFilter');
-  if (pf) pf.addEventListener('change', (e) => { state.lobby.provider = e.target.value; renderHomeLobby(ctx, { keepScroll: true }); });
+  if (pf) pf.addEventListener('change', (e) => { state.lobby.provider = e.target.value; state.lobby.group = ''; state.lobby.limit = 96; renderHomeLobby(ctx, { keepScroll: true }); });
   const sf = document.getElementById('sortFilter');
-  if (sf) sf.addEventListener('change', (e) => { state.lobby.sort = e.target.value; renderHomeLobby(ctx, { keepScroll: true }); });
+  if (sf) sf.addEventListener('change', (e) => { state.lobby.sort = e.target.value; state.lobby.limit = 96; renderHomeLobby(ctx, { keepScroll: true }); });
 
   if (opts.keepScroll || canPatch) window.scrollTo(0, prevScroll);
 }
