@@ -476,6 +476,7 @@ export async function renderHomeLobby(ctx, opts = {}) {
   }
 
   const meta = state.meta || {};
+  const u = state.user || {};
   const allGames = data.games || [];
   const counts = data.counts || {};
   const favs = getFavs();
@@ -685,7 +686,16 @@ export async function renderHomeLobby(ctx, opts = {}) {
         <button class="bw-btn-gold" type="button" data-bw-tile="1" data-view="all" data-cat="all" style="margin-top:6px">সব গেম দেখুন</button>
       </div>`;
 
+  const welcomeHtml = `<div class="bw-welcome">
+    <span class="bw-welcome-ava" style="background:${ctx.avatarBg(u.avatarHue ?? 220)}">${esc(ctx.initials(u.name || u.username || 'P'))}</span>
+    <div class="bw-welcome-txt">
+      <b>স্বাগতম, ${esc(u.name || u.username || 'Player')}</b>
+      <small>@${esc(u.username || 'player')} · ${esc(u.tier || 'Bronze')} tier · ব্যালেন্স ${esc(ctx.fmtMoney(u.balance))}</small>
+    </div>
+  </div>`;
+
   const viewHtml = `
+    ${welcomeHtml}
     ${marqueeHtml}
     ${heroHtml}
     ${tilesHtml}

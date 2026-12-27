@@ -14,6 +14,7 @@ import { createApp, listen } from './httpkit.js';
 import * as agsoft from '../provider/agsoft.js';
 import * as store from './store.js';
 import * as bonuses from './bonuses.js';
+import { registerAuth, findPlayerByIdentifier, verifyPassword } from './auth.js';
 import { covers } from './covers.js';
 import { CATEGORIES, PROVIDERS, POPULAR_DEFAULT } from './seed.js';
 import { registerWalletCallbacks, callbackUrls } from './wallet-callbacks.js';
@@ -731,12 +732,35 @@ function attachLoginReferral(s, player, ref) {
   return { code: r.link.code, referrerId: r.referrer.id, referrerName: r.referrer.name, status: r.link.status };
 }
 
+registerAuth(app, { store, bonuses, publicPlayer, setSessionCookie, throttled, clearThrottle, nowIso });
+
 app.post('/api/auth/login', (req, res) => {
   const ip = req.ip || 'local';
   if (throttled(ip)) return res.status(429).json({ ok: false, error: 'too_many_attempts', message: 'Too many login attempts. Try again in a few minutes.' });
-  const { mode = 'merchant', username = '', password = '', merchantCode = '', apiKey = '', playerId = '' } = req.body || {};
+  const { mode = 'merchant', username = '', usernameOrPhone = '', password = '', merchantCode = '', apiKey = '', playerId = '' } = req.body || {};
   const s = store.getState();
   const cfg = agsoft.getConfig();
+
+  // Player login: username (case-insensitive) or BD phone + password (scrypt hash).
+  if (mode === 'player') {
+    const identifier = String(usernameOrPhone || username || '').trim();
+    const pass = String(password ?? '');
+    const player = findPlayerByIdentifier(s, identifier);
+    if (!player || !player.passwordHash || !verifyPassword(pass, player.passwordHash)) {
+      return res.status(401).json({ ok: false, error: 'invalid_credentials', message: 'ইউজারনেম/মোবাইল বা পাসওয়ার্ড ভুল / Invalid username or password' });
+    }
+    if (player.status === 'blocked') {
+      return res.status(403).json({ ok: false, error: 'player_blocked', message: 'আপনার অ্যাকাউন্ট ব্লক করা হয়েছে / Your account has been blocked. Please contact support.' });
+    }
+    clearThrottle(ip);
+    player.lastActiveAt = nowIso();
+    const referral = attachLoginReferral(s, player, req.body?.ref);
+    const token = store.createSession({ role: 'player', playerId: player.id, label: 'player' });
+    setSessionCookie(res, token);
+    store.addAudit('player:' + player.username, 'player_login', player.id);
+    store.save();
+    return res.json({ ok: true, token, role: 'player', user: publicPlayer(player), demo: false, referral });
+  }
 
   if (mode === 'demo') {
     const target = s.players.find((p) => p.id === playerId) || s.players.find((p) => p.status === 'active');

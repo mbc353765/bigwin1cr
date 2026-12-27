@@ -1,8 +1,8 @@
 /* BigWin1CR — player-facing SPA (vanilla JS, hash router) */
-import { renderPayPage } from './pay.js?v=4';
-import { renderBonuses } from './bonuses.js?v=4';
-import { bwShell, bwCard, bindCards, renderHomeLobby, initHome, paintBalance, recordRecent, providerLogoCode, providerBrand, bwIcon } from './home.js?v=4';
-import { renderVipPage, initVipBadge, refreshVipBadge } from './vip.js?v=4';
+import { renderPayPage } from './pay.js?v=5';
+import { renderBonuses } from './bonuses.js?v=5';
+import { bwShell, bwCard, bindCards, renderHomeLobby, initHome, paintBalance, recordRecent, providerLogoCode, providerBrand, bwIcon } from './home.js?v=5';
+import { renderVipPage, initVipBadge, refreshVipBadge } from './vip.js?v=5';
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 
@@ -168,6 +168,27 @@ function updateBalanceChip(balance) {
 }
 
 /* ------------------------------ login ------------------------------ */
+const normalizePhoneClient = (raw) => {
+  let s = String(raw ?? '').trim().replace(/[\s\-()]/g, '');
+  if (s.startsWith('+880')) s = '0' + s.slice(4);
+  else if (s.startsWith('880') && s.length === 13) s = '0' + s.slice(3);
+  return s;
+};
+
+function mapAuthError(err, kind = 'login') {
+  const code = err?.code || '';
+  if (code === 'invalid_credentials') return 'ইউজারনেম/মোবাইল বা পাসওয়ার্ড ভুল';
+  if (code === 'player_blocked') return 'আপনার অ্যাকাউন্ট ব্লক করা হয়েছে — সাপোর্টে যোগাযোগ করুন';
+  if (code === 'too_many_attempts') return 'অনেকবার চেষ্টা হয়েছে — কিছুক্ষণ পরে আবার চেষ্টা করুন';
+  if (code === 'username_taken') return 'এই ইউজারনেম আগে থেকেই নেওয়া হয়েছে';
+  if (code === 'phone_taken') return 'এই মোবাইল নম্বর আগে থেকেই রেজিস্টার করা';
+  if (code === 'invalid_username') return 'ইউজারনেম ৪-২০ অক্ষরের হতে হবে (শুধু A-Z, a-z, 0-9, _)';
+  if (code === 'invalid_phone') return 'সঠিক মোবাইল নম্বর দিন (যেমন 01712345678)';
+  if (code === 'weak_password') return 'পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে';
+  if (err?.status === 401) return kind === 'login' ? 'ইউজারনেম/মোবাইল বা পাসওয়ার্ড ভুল' : 'লগইন তথ্য সঠিক নয়';
+  return err?.message || 'কিছু ভুল হয়েছে — আবার চেষ্টা করুন';
+}
+
 function renderLogin() {
   const meta = state.meta || {};
   const live = meta.live || {};
@@ -176,6 +197,7 @@ function renderLogin() {
     : live.authVerified
       ? `Agsoft API: live auth verified (${esc(live.code || 'C10000')})`
       : `Agsoft API: হোস্ট রিচেবল, কিন্তু signed request প্রত্যাখ্যাত (${esc(live.code || '—')}) — তাই ডেমো মোড`;
+  const refCode = getRef();
   $('#app').innerHTML = `
   <div class="login-wrap">
     <section class="login-art">
@@ -190,70 +212,196 @@ function renderLogin() {
       </div>
     </section>
     <section class="login-panel">
-      <div class="login-card">
-        <div class="brand"><span class="brand-mark">B</span><span>BigWin1CR<small>${esc(meta.merchantName || 'Merchant')}</small></span></div>
-        <h1>স্বাগতম 👋</h1>
-        <p class="lead">লগইন করুন অথবা ডেমো প্লেয়ার হিসেবে ঘুরে দেখুন। <br/>Sign in with your merchant account or explore the demo.</p>
-        ${meta.demoMode ? `<div class="alert alert-demo mb-2"><span>🧪</span><div><strong>Demo mode চালু আছে।</strong> সব গেম, ব্যালেন্স, বেট ও ট্রানজেকশন এই অ্যাপের নিজস্ব ডেমো ডেটাসেট থেকে আসছে — এগুলো আসল Agsoft ডেটা নয়।</div></div>` : ''}
-        <div class="tabs" id="loginTabs">
-          <button data-tab="merchant" class="active">Merchant Login</button>
-          <button data-tab="apikey">API Key</button>
+      <div class="login-card login-card-player">
+        <div class="login-brand">
+          <div class="brand"><span class="brand-mark">B</span><span>BigWin1CR<small>${esc(meta.merchantName || 'Merchant')}</small></span></div>
+          <span class="login-secure">🔒 নিরাপদ লগইন</span>
         </div>
-        <form id="loginForm" autocomplete="off">
-          <div class="col" data-pane="merchant">
-            <div class="field"><label>Username / ইউজারনেম</label><input class="input" name="username" placeholder="আপনার merchant username" autocomplete="username" /></div>
-            <div class="field"><label>Password / পাসওয়ার্ড</label><input class="input" name="password" type="password" placeholder="••••••••" autocomplete="current-password" /></div>
+        <h1>স্বাগতম 👋</h1>
+        <p class="lead">ইউজারনেম বা মোবাইল নম্বর দিয়ে লগইন করুন, অথবা নতুন প্লেয়ার অ্যাকাউন্ট খুলুন।</p>
+        ${meta.demoMode ? `<div class="alert alert-demo mb-2 small"><span>🧪</span><div><strong>Demo mode চালু আছে।</strong> সব গেম, ব্যালেন্স ও লেনদেন এই অ্যাপের ডেমো ডেটাসেটের — আসল টাকা নয়।</div></div>` : ''}
+        <div class="tabs login-tabs" id="loginTabs" role="tablist">
+          <button type="button" data-tab="login" class="active" role="tab">লগইন / Login</button>
+          <button type="button" data-tab="register" role="tab">রেজিস্টার / Sign Up</button>
+        </div>
+        <form id="loginForm" autocomplete="off" novalidate>
+          <div class="col" data-pane="login">
+            <div class="field">
+              <label for="loginIdentifier">ইউজারনেম বা মোবাইল নম্বর</label>
+              <input class="input" id="loginIdentifier" name="usernameOrPhone" placeholder="username অথবা 01XXXXXXXXX" autocomplete="username" autocapitalize="none" spellcheck="false" />
+            </div>
+            <div class="field">
+              <label for="loginPassword">পাসওয়ার্ড</label>
+              <input class="input" id="loginPassword" name="loginPassword" type="password" placeholder="••••••••" autocomplete="current-password" />
+            </div>
+            <div class="login-error hidden" id="loginError" role="alert"></div>
+            <button class="btn btn-primary btn-lg btn-block mt-1" type="submit" id="loginSubmit">লগইন করুন</button>
+            <p class="login-switch">অ্যাকাউন্ট নেই? <button type="button" class="link-btn" data-goto-tab="register">রেজিস্টার করুন</button></p>
           </div>
-          <div class="col hidden" data-pane="apikey">
-            <div class="field"><label>Merchant Code</label><input class="input" name="merchantCode" placeholder="Merchant code (sn)" autocomplete="off" /></div>
-            <div class="field"><label>API Key / Secret</label><input class="input" name="apiKey" type="password" placeholder="API secret key" autocomplete="off" /></div>
+          <div class="col hidden" data-pane="register">
+            <div class="field">
+              <label for="regName">নাম (ঐচ্ছিক)</label>
+              <input class="input" id="regName" name="name" placeholder="আপনার নাম" autocomplete="name" maxlength="60" />
+            </div>
+            <div class="field">
+              <label for="regUsername">ইউজারনেম</label>
+              <input class="input" id="regUsername" name="regUsername" placeholder="4-20 অক্ষর (A-Z, a-z, 0-9, _)" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="20" />
+            </div>
+            <div class="field">
+              <label for="regPhone">মোবাইল নম্বর</label>
+              <input class="input" id="regPhone" name="regPhone" type="tel" inputmode="tel" placeholder="01XXXXXXXXX" autocomplete="tel" maxlength="16" />
+            </div>
+            <div class="field">
+              <label for="regPassword">পাসওয়ার্ড</label>
+              <input class="input" id="regPassword" name="regPassword" type="password" placeholder="কমপক্ষে ৬ অক্ষর" autocomplete="new-password" />
+            </div>
+            <div class="field">
+              <label for="regConfirm">পাসওয়ার্ড নিশ্চিত করুন</label>
+              <input class="input" id="regConfirm" name="regConfirm" type="password" placeholder="আবার লিখুন" autocomplete="new-password" />
+            </div>
+            <div class="field">
+              <label for="regRef">রেফারেল কোড (ঐচ্ছিক)</label>
+              <input class="input" id="regRef" name="regRef" placeholder="যেমন BWP001" value="${esc(refCode)}" autocomplete="off" autocapitalize="characters" />
+            </div>
+            <div class="login-error hidden" id="registerError" role="alert"></div>
+            <button class="btn btn-primary btn-lg btn-block mt-1" type="submit" id="registerSubmit">অ্যাকাউন্ট খুলুন</button>
+            <p class="login-switch">আগে থেকেই অ্যাকাউন্ট আছে? <button type="button" class="link-btn" data-goto-tab="login">লগইন করুন</button></p>
           </div>
-          <button class="btn btn-primary btn-lg btn-block mt-2" type="submit" id="loginSubmit">লগইন করুন / Sign in</button>
+          <div class="login-secondary">
+            <div class="divider">অথবা / or</div>
+            <button class="btn btn-violet btn-lg btn-block" id="demoLogin" type="button">🎮 ডেমো লগইন (Demo Login)</button>
+            <details class="login-merchant" id="merchantBox">
+              <summary>Merchant / API Key login <span class="lm-chev">▾</span></summary>
+              <div class="tabs legacy-tabs" id="legacyTabs">
+                <button type="button" data-tab="merchant">Merchant Login</button>
+                <button type="button" data-tab="apikey">API Key</button>
+              </div>
+              <div class="col hidden" data-pane="merchant">
+                <div class="field"><label>Username / ইউজারনেম</label><input class="input" name="username" placeholder="আপনার merchant username" autocomplete="username" /></div>
+                <div class="field"><label>Password / পাসওয়ার্ড</label><input class="input" name="password" type="password" placeholder="••••••••" autocomplete="current-password" /></div>
+                <div class="login-error hidden" id="merchantError" role="alert"></div>
+                <button class="btn btn-primary btn-block" type="submit" id="merchantSubmit">Merchant Login</button>
+              </div>
+              <div class="col hidden" data-pane="apikey">
+                <div class="field"><label>Merchant Code</label><input class="input" name="merchantCode" placeholder="Merchant code (sn)" autocomplete="off" /></div>
+                <div class="field"><label>API Key / Secret</label><input class="input" name="apiKey" type="password" placeholder="API secret key" autocomplete="off" /></div>
+                <div class="login-error hidden" id="apikeyError" role="alert"></div>
+                <button class="btn btn-primary btn-block" type="submit" id="apikeySubmit">API Key Login</button>
+              </div>
+            </details>
+          </div>
         </form>
-        <div class="divider">অথবা / or</div>
-        <button class="btn btn-violet btn-lg btn-block" id="demoLogin">🎮 ডেমো লগইন (Demo Login)</button>
-        <p class="login-foot">নিরাপত্তা: ক্রেডেনশিয়াল শুধু সার্ভারে যাচাই হয়, কখনো ব্রাউজারে দেখানো বা লগ করা হয় না।<br/>
+        <p class="login-foot">নিরাপত্তা: পাসওয়ার্ড scrypt হ্যাশ করে সংরক্ষণ করা হয়, কখনো ব্রাউজারে বা লগে দেখা যায় না।<br/>
         <a href="/admin">Admin panel →</a></p>
         <div class="alert mt-2 small"><span>🛰️</span><div>${liveText}<br/><span class="muted">Node: ${esc(meta.nodeLabel || '—')} · Mode: ${meta.demoMode ? 'Demo' : 'Live'}</span></div></div>
       </div>
     </section>
   </div>`;
 
-  let tab = 'merchant';
-  $$('#loginTabs button').forEach((btn) => btn.addEventListener('click', () => {
-    tab = btn.dataset.tab;
-    $$('#loginTabs button').forEach((b) => b.classList.toggle('active', b === btn));
-    $$('[data-pane]').forEach((p) => p.classList.toggle('hidden', p.dataset.pane !== tab));
-  }));
+  let tab = 'login';
+  const form = $('#loginForm');
+  const merchantBox = $('#merchantBox');
+  const clearErrors = () => $$('.login-error').forEach((el) => { el.classList.add('hidden'); el.textContent = ''; });
+  const showError = (pane, msg) => {
+    const el = $('#' + pane + 'Error');
+    if (el) { el.textContent = msg; el.classList.remove('hidden'); }
+    toast(msg, 'error');
+  };
+  const showTab = (name) => {
+    tab = name;
+    clearErrors();
+    $$('#loginTabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === name));
+    $$('#legacyTabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === name));
+    $$('[data-pane]', form).forEach((p) => p.classList.toggle('hidden', p.dataset.pane !== name));
+    if ((name === 'merchant' || name === 'apikey') && merchantBox) merchantBox.open = true;
+  };
+  $$('[data-tab]').forEach((btn) => btn.addEventListener('click', () => showTab(btn.dataset.tab)));
+  $$('[data-goto-tab]').forEach((btn) => btn.addEventListener('click', () => showTab(btn.dataset.gotoTab)));
+  merchantBox?.addEventListener('toggle', () => { if (!merchantBox.open && (tab === 'merchant' || tab === 'apikey')) showTab('login'); });
 
-  $('#loginForm').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const fd = new FormData(e.target);
-    const body = tab === 'merchant'
-      ? { mode: 'merchant', username: fd.get('username') || '', password: fd.get('password') || '', ref: getRef() || undefined }
-      : { mode: 'apikey', merchantCode: fd.get('merchantCode') || '', apiKey: fd.get('apiKey') || '', ref: getRef() || undefined };
-    const btn = $('#loginSubmit');
-    btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> যাচাই হচ্ছে…';
+  const finishLogin = (r, message) => {
+    state.token = r.token; localStorage.setItem('ag_token', r.token);
+    state.user = r.user;
+    try { localStorage.removeItem('ag_ref'); } catch { /* ignore */ }
+    const toasts = $('#toasts');
+    if (toasts) toasts.innerHTML = '';
+    toast(message, 'success');
+    navigate('#/lobby');
+  };
+
+  const submitWithButton = async (btn, busyText, idleText, fn, errorPane, kind) => {
+    if (btn) { btn.disabled = true; btn.innerHTML = `<span class="spinner"></span> ${busyText}`; }
     try {
-      const r = await api('/auth/login', { method: 'POST', body });
-      state.token = r.token; localStorage.setItem('ag_token', r.token);
-      state.user = r.user;
-      toast('স্বাগতম, ' + r.user.name + '!', 'success');
-      navigate('#/lobby');
+      await fn();
     } catch (err) {
-      toast(err.message || 'Login failed', 'error');
-      btn.disabled = false; btn.textContent = 'লগইন করুন / Sign in';
+      showError(errorPane, mapAuthError(err, kind));
+      if (btn) { btn.disabled = false; btn.textContent = idleText; }
+    }
+  };
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    clearErrors();
+    if (tab === 'login') {
+      const identifier = $('#loginIdentifier').value.trim();
+      const password = $('#loginPassword').value;
+      if (!identifier) return showError('login', 'ইউজারনেম বা মোবাইল নম্বর দিন');
+      if (!password) return showError('login', 'পাসওয়ার্ড দিন');
+      await submitWithButton($('#loginSubmit'), 'লগইন হচ্ছে…', 'লগইন করুন', async () => {
+        const r = await api('/auth/login', { method: 'POST', body: { mode: 'player', usernameOrPhone: identifier, password, ref: getRef() || undefined } });
+        finishLogin(r, 'স্বাগতম, ' + (r.user.name || r.user.username) + '!');
+      }, 'login', 'login');
+      return;
+    }
+    if (tab === 'register') {
+      const name = $('#regName').value.trim();
+      const username = $('#regUsername').value.trim();
+      const phone = normalizePhoneClient($('#regPhone').value);
+      const password = $('#regPassword').value;
+      const confirm = $('#regConfirm').value;
+      const ref = $('#regRef').value.trim();
+      if (!/^[A-Za-z0-9_]{4,20}$/.test(username)) return showError('register', 'ইউজারনেম ৪-২০ অক্ষরের হতে হবে (শুধু ইংরেজি অক্ষর, সংখ্যা ও _)');
+      if (!/^01[3-9]\d{8}$/.test(phone)) return showError('register', 'সঠিক মোবাইল নম্বর দিন (যেমন 01712345678)');
+      if (password.length < 6) return showError('register', 'পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে');
+      if (password !== confirm) return showError('register', 'পাসওয়ার্ড দুটি মিলছে না');
+      await submitWithButton($('#registerSubmit'), 'অ্যাকাউন্ট তৈরি হচ্ছে…', 'অ্যাকাউন্ট খুলুন', async () => {
+        const r = await api('/auth/register', { method: 'POST', body: { username, phone, password, name: name || undefined, ref: ref || undefined } });
+        finishLogin(r, '🎉 অ্যাকাউন্ট তৈরি হয়েছে — স্বাগতম, ' + (r.user.name || r.user.username) + '!');
+      }, 'register', 'register');
+      return;
+    }
+    if (tab === 'merchant') {
+      const pane = $('[data-pane="merchant"]', form);
+      const username = pane.querySelector('[name="username"]').value || '';
+      const password = pane.querySelector('[name="password"]').value || '';
+      await submitWithButton($('#merchantSubmit'), 'যাচাই হচ্ছে…', 'Merchant Login', async () => {
+        const r = await api('/auth/login', { method: 'POST', body: { mode: 'merchant', username, password, ref: getRef() || undefined } });
+        finishLogin(r, 'স্বাগতম, ' + (r.user.name || r.user.username) + '!');
+      }, 'merchant', 'merchant');
+      return;
+    }
+    if (tab === 'apikey') {
+      const pane = $('[data-pane="apikey"]', form);
+      const merchantCode = pane.querySelector('[name="merchantCode"]').value || '';
+      const apiKey = pane.querySelector('[name="apiKey"]').value || '';
+      await submitWithButton($('#apikeySubmit'), 'যাচাই হচ্ছে…', 'API Key Login', async () => {
+        const r = await api('/auth/login', { method: 'POST', body: { mode: 'apikey', merchantCode, apiKey, ref: getRef() || undefined } });
+        finishLogin(r, 'স্বাগতম, ' + (r.user.name || r.user.username) + '!');
+      }, 'apikey', 'apikey');
     }
   });
 
   $('#demoLogin').addEventListener('click', async () => {
+    clearErrors();
+    const btn = $('#demoLogin');
+    btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> ডেমো লগইন হচ্ছে…';
     try {
       const r = await api('/auth/login', { method: 'POST', body: { mode: 'demo', ref: getRef() || undefined } });
-      state.token = r.token; localStorage.setItem('ag_token', r.token);
-      state.user = r.user;
-      toast('ডেমো লগইন সফল — এখন আপনি ' + r.user.name, 'success');
-      navigate('#/lobby');
-    } catch (err) { toast(err.message, 'error'); }
+      finishLogin(r, 'ডেমো লগইন সফল — এখন আপনি ' + (r.user.name || r.user.username));
+    } catch (err) {
+      showError('login', mapAuthError(err, 'demo'));
+      btn.disabled = false; btn.textContent = '🎮 ডেমো লগইন (Demo Login)';
+    }
   });
 }
 

@@ -1008,6 +1008,126 @@ try {
     try { fs.rmSync(vipDir, { recursive: true, force: true }); } catch { /* ignore */ }
   }
 
+  console.log('\n[19] Player registration + password login (isolated fresh store)');
+  const regDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bw-reg-test-'));
+  const REG_PORT = 3214;
+  const REG_BASE = `http://127.0.0.1:${REG_PORT}`;
+  async function rcall(pathname, { method = 'GET', body, token, raw = false } = {}) {
+    const headers = {};
+    if (body !== undefined) headers['Content-Type'] = 'application/json';
+    if (token) headers.Authorization = 'Bearer ' + token;
+    const res = await fetch(REG_BASE + pathname, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined });
+    if (raw) return res;
+    let json = null; try { json = await res.json(); } catch { /* ignore */ }
+    return { status: res.status, json, headers: res.headers };
+  }
+  let rServer = null;
+  try {
+    rServer = await startBonusServer(REG_PORT, regDir);
+    r = await rcall('/api/admin/login', { method: 'POST', body: { password: process.env.ADMIN_PASSWORD || 'admin123' } });
+    const rAdmin = r.json?.token;
+    check('register test admin login', r.status === 200 && Boolean(rAdmin));
+
+    // Register success
+    r = await rcall('/api/auth/register', { method: 'POST', body: { username: 'new_player_1', phone: '01712345678', password: 'secret123', name: 'New Player', ref: 'BWP001' } });
+    check('POST /api/auth/register success → 200 token + player', r.status === 200 && r.json?.ok === true && Boolean(r.json?.token) && r.json?.role === 'player' && r.json?.user?.username === 'new_player_1' && r.json?.user?.name === 'New Player', `id=${r.json?.user?.id}`);
+    check('registered player starts balance 0, active, kyc pending, tier set', r.json?.user?.balance === 0 && r.json?.user?.status === 'active' && r.json?.user?.kyc === 'pending' && Boolean(r.json?.user?.tier));
+    check('registered player has unique BWP### referral code', /^BWP\d+$/.test(r.json?.user?.referralCode || ''), r.json?.user?.referralCode);
+    check('register sets session cookie', (r.headers.get('set-cookie') || '').includes('ag_session='));
+    check('register response never leaks passwordHash', !JSON.stringify(r.json).includes('passwordHash'));
+    const newId = r.json?.user?.id;
+    const newToken = r.json?.token;
+
+    // Referral link
+    check('register with ref links referral to BWP001', r.json?.referral?.code === 'BWP001' && r.json?.referral?.referrerId === 'p001', JSON.stringify(r.json?.referral));
+    const p1Login = await rcall('/api/auth/login', { method: 'POST', body: { mode: 'demo', playerId: 'p001' } });
+    r = await rcall('/api/bonuses/referral', { token: p1Login.json?.token });
+    check('referrer sees new player in referral list', r.status === 200 && (r.json?.data?.friends || []).some((f) => f.username === 'new_player_1'), `friends=${r.json?.data?.friends?.length}`);
+
+    // /api/auth/me
+    r = await rcall('/api/auth/me', { token: newToken });
+    check('GET /api/auth/me with register token returns own profile', r.status === 200 && r.json?.user?.username === 'new_player_1' && r.json?.user?.balance === 0);
+    check('/api/auth/me does not leak passwordHash', !JSON.stringify(r.json).includes('passwordHash'));
+
+    // Audit
+    r = await rcall('/api/admin/audit?action=player_registered', { token: rAdmin });
+    check('audit contains player_registered', r.status === 200 && (r.json?.data?.entries || []).some((e) => e.action === 'player_registered' && String(e.detail).includes('new_player_1')));
+
+    // Store hash
+    const storeRaw = fs.readFileSync(path.join(regDir, 'store.json'), 'utf8');
+    const storedPlayer = JSON.parse(storeRaw).players.find((p) => p.id === newId);
+    check('store persists scrypt salt:hash passwordHash (not plaintext)', Boolean(storedPlayer?.passwordHash) && /^[0-9a-f]+:[0-9a-f]+$/.test(storedPlayer.passwordHash) && !storedPlayer.passwordHash.includes('secret123') && !storeRaw.includes('"password":"secret123"'), `hash=${String(storedPlayer?.passwordHash || '').slice(0, 12)}…`);
+
+    // Validation failures
+    r = await rcall('/api/auth/register', { method: 'POST', body: { username: 'NEW_PLAYER_1', phone: '01812345678', password: 'secret123' } });
+    check('duplicate username (case-insensitive) → 409', r.status === 409 && r.json?.error === 'username_taken', `HTTP ${r.status}`);
+    r = await rcall('/api/auth/register', { method: 'POST', body: { username: 'other_player', phone: '01712345678', password: 'secret123' } });
+    check('duplicate phone → 409', r.status === 409 && r.json?.error === 'phone_taken', `HTTP ${r.status}`);
+    r = await rcall('/api/auth/register', { method: 'POST', body: { username: 'shortpw', phone: '01912345678', password: '123' } });
+    check('weak password → 400', r.status === 400 && r.json?.error === 'weak_password', `HTTP ${r.status}`);
+    r = await rcall('/api/auth/register', { method: 'POST', body: { username: 'badphone', phone: '12345', password: 'secret123' } });
+    check('invalid phone → 400', r.status === 400 && r.json?.error === 'invalid_phone', `HTTP ${r.status}`);
+    r = await rcall('/api/auth/register', { method: 'POST', body: { username: 'ab', phone: '01912345678', password: 'secret123' } });
+    check('invalid username → 400', r.status === 400 && r.json?.error === 'invalid_username', `HTTP ${r.status}`);
+
+    // Player login variants
+    r = await rcall('/api/auth/login', { method: 'POST', body: { mode: 'player', usernameOrPhone: 'new_player_1', password: 'secret123' } });
+    check('player login with username + password → 200', r.status === 200 && Boolean(r.json?.token) && r.json?.user?.username === 'new_player_1' && r.json?.role === 'player');
+    const loginToken = r.json?.token;
+    r = await rcall('/api/auth/login', { method: 'POST', body: { mode: 'player', usernameOrPhone: 'NEW_PLAYER_1', password: 'secret123' } });
+    check('player login username is case-insensitive', r.status === 200 && Boolean(r.json?.token));
+    r = await rcall('/api/auth/login', { method: 'POST', body: { mode: 'player', usernameOrPhone: '01712345678', password: 'secret123' } });
+    check('player login with phone + password → 200', r.status === 200 && r.json?.user?.id === newId);
+    r = await rcall('/api/auth/login', { method: 'POST', body: { mode: 'player', usernameOrPhone: '+8801712345678', password: 'secret123' } });
+    check('player login accepts +880 normalized phone', r.status === 200 && r.json?.user?.id === newId);
+    r = await rcall('/api/auth/login', { method: 'POST', body: { mode: 'player', username: 'new_player_1', password: 'secret123' } });
+    check('player login accepts username field alias', r.status === 200 && Boolean(r.json?.token));
+    r = await rcall('/api/auth/login', { method: 'POST', body: { mode: 'player', usernameOrPhone: 'new_player_1', password: 'wrongpass' } });
+    check('player login wrong password → 401 invalid_credentials', r.status === 401 && r.json?.error === 'invalid_credentials', `HTTP ${r.status}`);
+    r = await rcall('/api/auth/login', { method: 'POST', body: { mode: 'player', usernameOrPhone: 'nobody_here', password: 'secret123' } });
+    check('player login unknown user → 401 invalid_credentials', r.status === 401 && r.json?.error === 'invalid_credentials');
+    r = await rcall('/api/auth/login', { method: 'POST', body: { mode: 'player', usernameOrPhone: 'rakib_hasan', password: 'secret123' } });
+    check('seeded player without passwordHash cannot use player password login', r.status === 401);
+
+    // Blocked player
+    r = await rcall(`/api/admin/players/${newId}/block`, { method: 'POST', token: rAdmin, body: { blocked: true } });
+    check('admin blocks registered player', r.status === 200 && r.json?.data?.status === 'blocked');
+    r = await rcall('/api/auth/login', { method: 'POST', body: { mode: 'player', usernameOrPhone: 'new_player_1', password: 'secret123' } });
+    check('blocked player login → 403 player_blocked', r.status === 403 && r.json?.error === 'player_blocked', `HTTP ${r.status}`);
+    r = await rcall('/api/auth/login', { method: 'POST', body: { mode: 'player', usernameOrPhone: 'new_player_1', password: 'wrongpass' } });
+    check('blocked player with wrong password still 401', r.status === 401);
+    await rcall(`/api/admin/players/${newId}/block`, { method: 'POST', token: rAdmin, body: { blocked: false } });
+
+    // Admin / profile responses never leak passwordHash
+    r = await rcall('/api/admin/players?limit=100', { token: rAdmin });
+    check('GET /api/admin/players omits passwordHash', r.status === 200 && !JSON.stringify(r.json).includes('passwordHash') && r.json.data.players.some((p) => p.id === newId));
+    r = await rcall(`/api/admin/players/${newId}`, { token: rAdmin });
+    check('GET /api/admin/players/:id omits passwordHash', r.status === 200 && !JSON.stringify(r.json).includes('passwordHash'));
+    r = await rcall('/api/admin/players/export.csv', { token: rAdmin, raw: true });
+    const regCsv = await r.text();
+    check('players CSV export omits passwordHash', r.status === 200 && regCsv.includes('new_player_1') && !regCsv.includes('passwordHash') && !regCsv.includes(storedPlayer.passwordHash));
+    r = await rcall('/api/profile', { token: loginToken });
+    check('GET /api/profile omits passwordHash', r.status === 200 && !JSON.stringify(r.json).includes('passwordHash'));
+
+    // Existing auth modes keep working
+    r = await rcall('/api/auth/login', { method: 'POST', body: { mode: 'demo' } });
+    check('demo login still works', r.status === 200 && Boolean(r.json?.token) && r.json?.demo === true);
+    r = await rcall('/api/auth/login', { method: 'POST', body: { mode: 'merchant', username: 'wrong', password: 'wrong' } });
+    check('merchant login wrong creds still 401', r.status === 401 && r.json?.error === 'invalid_credentials');
+    r = await rcall('/api/auth/login', { method: 'POST', body: { mode: 'apikey', merchantCode: 'bad', apiKey: 'bad' } });
+    check('apikey login wrong creds still 401', r.status === 401 && r.json?.error === 'invalid_api_key');
+    r = await rcall('/api/auth/logout', { method: 'POST', token: loginToken });
+    check('logout works for player token', r.status === 200);
+    r = await rcall('/api/auth/me', { token: loginToken });
+    check('logout invalidates player session', r.status === 401);
+  } finally {
+    if (rServer) {
+      rServer.kill('SIGTERM');
+      await new Promise((resolve) => { rServer.once('exit', resolve); setTimeout(resolve, 1500); });
+    }
+    try { fs.rmSync(regDir, { recursive: true, force: true }); } catch { /* ignore */ }
+  }
+
   console.log(`\n══════════════════════════════════════════\n  PASSED: ${passed}   FAILED: ${failed}\n══════════════════════════════════════════`);
   if (failed) console.log('Failed checks:\n - ' + failures.join('\n - '));
   await stopServer(server);
