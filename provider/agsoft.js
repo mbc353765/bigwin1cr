@@ -207,12 +207,12 @@ export async function request(endpoint, payload = {}, opts = {}) {
 
 export async function probeLive() {
   const cfg = getConfig();
-  const probe = await request(ENDPOINTS.games, { pageNum: 1, pageSize: 1 }, { rememberProbe: true });
+  const probe = await request(ENDPOINTS.providers, {}, { rememberProbe: true });
   const result = {
     checkedAt: new Date().toISOString(),
     node: probe.node || cfg.node,
     nodeUrl: probe.nodeUrl || nodeUrl(cfg.node),
-    endpoint: ENDPOINTS.games,
+    endpoint: ENDPOINTS.providers,
     reachable: !probe.transportError,
     httpStatus: probe.httpStatus ?? null,
     code: probe.code ?? null,
@@ -441,8 +441,22 @@ export function mapAgsoftCategory(raw) {
 }
 
 export async function listProviders() { return request(ENDPOINTS.providers, {}); }
-export async function listCategories() { return request(ENDPOINTS.categories, {}); }
-export async function listGames(params = { pageNum: 1, pageSize: 50 }) { return request(ENDPOINTS.games, params); }
+export async function listCategories(params = {}) {
+  const cfg = getConfig();
+  return request(ENDPOINTS.categories, {
+    lang: params.lang || env('AGSOFT_LANG', 'en'),
+    currencyCode: params.currencyCode || env('AGSOFT_CURRENCY', 'BDT'),
+  });
+}
+export async function listGames(params = {}) {
+  const cfg = getConfig();
+  return request(ENDPOINTS.games, {
+    pageNum: params.pageNum || 1,
+    pageSize: params.pageSize || 50,
+    lang: params.lang || env('AGSOFT_LANG', 'en'),
+    currencyCode: params.currencyCode || env('AGSOFT_CURRENCY', 'BDT'),
+  });
+}
 export async function listRecords({ pageNum = 1, pageSize = 50, startTime, endTime, sort = 'DESC' } = {}) {
   return request(ENDPOINTS.records, { pageNum, pageSize, reqData: { startTime, endTime }, sort });
 }
