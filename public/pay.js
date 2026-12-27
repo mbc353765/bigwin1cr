@@ -220,7 +220,8 @@ export async function renderPayPage(name, ctx) {
   }
 
   // records
-  const f = { type: 'all', status: 'all' };
+  const qType = ctx.query?.type;
+  const f = { type: qType === 'deposit' || qType === 'withdrawal' ? qType : 'all', status: 'all' };
   view(`<div class="loading-screen"><span class="spinner"></span><span>রেকর্ড লোড হচ্ছে…</span></div>`);
   const draw = async () => {
     let d;

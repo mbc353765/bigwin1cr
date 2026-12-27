@@ -104,12 +104,13 @@ function parseHash() {
   const pathMatch = location.pathname.match(/^\/provider\/([a-z0-9_-]+)\/?$/i);
   if (pathMatch && (!location.hash || location.hash === '#/lobby')) return { name: 'provider', slug: pathMatch[1].toLowerCase() };
   const raw = (location.hash || '#/lobby').replace(/^#\/?/, '');
-  const [pathPart] = raw.split('?');
+  const [pathPart, queryPart = ''] = raw.split('?');
+  const query = Object.fromEntries(new URLSearchParams(queryPart));
   const seg = pathPart.split('/').filter(Boolean);
-  if (!seg.length) return { name: 'lobby' };
+  if (!seg.length) return { name: 'lobby', query };
   if (seg[0] === 'game' && seg[1]) return { name: 'game', id: seg[1] };
   if (seg[0] === 'provider' && seg[1]) return { name: 'provider', slug: seg[1].toLowerCase() };
-  if (['login', 'lobby', 'wallet', 'history', 'profile', 'promotions', 'deposit', 'withdraw', 'records'].includes(seg[0])) return { name: seg[0] };
+  if (['login', 'lobby', 'wallet', 'history', 'profile', 'promotions', 'deposit', 'withdraw', 'records'].includes(seg[0])) return { name: seg[0], query };
   return { name: 'lobby' };
 }
 
@@ -582,70 +583,468 @@ async function renderHistory() {
   }));
 }
 
-/* ------------------------------ profile ------------------------------ */
+/* ------------------------------ profile (Baji9-style Member Center) ------------------------------ */
+const PF_ICON_PATHS = {
+  rewards: '<path d="M8 4h8v4a4 4 0 0 1-8 0V4Z"/><path d="M8 5H5v1.5A3.5 3.5 0 0 0 8.5 10"/><path d="M16 5h3v1.5A3.5 3.5 0 0 1 15.5 10"/><path d="M12 12v4"/><path d="M8.5 20h7"/><path d="M10 16h4l.6 4H9.4L10 16Z"/>',
+  bet: '<rect x="4" y="4" width="16" height="16" rx="3.2"/><circle cx="9" cy="9" r="1" fill="currentColor" stroke="none"/><circle cx="15" cy="9" r="1" fill="currentColor" stroke="none"/><circle cx="9" cy="15" r="1" fill="currentColor" stroke="none"/><circle cx="15" cy="15" r="1" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1" fill="currentColor" stroke="none"/>',
+  pnl: '<path d="M6 3h12v18l-2-1.4L14 21l-2-1.4L10 21l-2-1.4L6 21V3Z"/><path d="M12 7v8"/><path d="M14.3 9c0-1.1-1-1.8-2.3-1.8S9.7 7.9 9.7 9c0 2.3 4.6 1 4.6 3.4 0 1.1-1 1.8-2.3 1.8s-2.3-.7-2.3-1.8"/>',
+  dep: '<rect x="5" y="4" width="14" height="17" rx="2.5"/><path d="M9 4V3h6v1"/><path d="M12 9v6"/><path d="M9.5 12.5 12 15l2.5-2.5"/>',
+  wd: '<rect x="5" y="4" width="14" height="17" rx="2.5"/><path d="M9 4V3h6v1"/><path d="M12 15V9"/><path d="M9.5 11.5 12 9l2.5 2.5"/>',
+  txn: '<rect x="3" y="6" width="18" height="13" rx="3"/><path d="M3 10.5h18"/><path d="M7 15h4"/><circle cx="17" cy="15" r="1.2" fill="currentColor" stroke="none"/>',
+  account: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="10" r="3"/><path d="M6.8 18.2a6.5 6.5 0 0 1 10.4 0"/>',
+  security: '<path d="M12 3 5 6v5c0 4.6 3 8.4 7 10 4-1.6 7-5.4 7-10V6l-7-3Z"/><path d="M9.2 12.2l2 2 3.6-3.8"/>',
+  invite: '<circle cx="10" cy="8" r="3.2"/><path d="M4 20a6 6 0 0 1 12 0"/><path d="M19 8v6"/><path d="M16 11h6"/>',
+  mission: '<rect x="4" y="9" width="16" height="11" rx="2"/><path d="M3 9h18"/><path d="M12 9v11"/><path d="M12 9C10.5 6 7 5.5 6.5 7.5 6.1 9 9 9 12 9Zm0 0c1.5-3 5-3.5 5.5-1.5C17.9 9 15 9 12 9Z"/>',
+  rebate: '<path d="M9 3h6l-1.5 3h-3L9 3Z"/><path d="M7.5 6h9l1.8 5.5a6 6 0 1 1-12.6 0L7.5 6Z"/><path d="M9.5 14l5-4"/><circle cx="9.8" cy="14.5" r=".9" fill="currentColor" stroke="none"/><circle cx="14.2" cy="11" r=".9" fill="currentColor" stroke="none"/>',
+  message: '<circle cx="12" cy="12" r="9"/><path d="M15.5 9v4.3a2 2 0 0 0 3.7 1A7.2 7.2 0 1 0 15 18.3"/><circle cx="12" cy="12" r="3.3"/>',
+  suggestion: '<path d="M4 5h16v11H9.5L5 19.5V16H4V5Z"/><path d="M12 7.2l1.1 2.2 2.4.3-1.7 1.7.4 2.4-2.2-1.1-2.2 1.1.4-2.4-1.7-1.7 2.4-.3L12 7.2Z"/>',
+  service: '<path d="M4.5 13v-1.5a7.5 7.5 0 0 1 15 0V13"/><rect x="3" y="12.5" width="4" height="6" rx="1.6"/><rect x="17" y="12.5" width="4" height="6" rx="1.6"/><path d="M19 18.5a3 3 0 0 1-3 2.5h-2.5"/>',
+  help: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.3a2.6 2.6 0 1 1 3.8 2.3c-.9.5-1.3 1-1.3 2"/><circle cx="12" cy="16.8" r=".9" fill="currentColor" stroke="none"/>',
+  logout: '<path d="M10 4H5v16h5"/><path d="M14 8l4 4-4 4"/><path d="M18 12H9"/>',
+  copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/>',
+  shield: '<path d="M12 3 5 6v5c0 4.6 3 8.4 7 10 4-1.6 7-5.4 7-10V6l-7-3Z"/><path d="M9.2 12.2l2 2 3.6-3.8"/>',
+  refresh: '<path d="M20 11a8 8 0 0 0-14.9-4"/><path d="M4 4v4h4"/><path d="M4 13a8 8 0 0 0 14.9 4"/><path d="M20 20v-4h-4"/>',
+  check: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8.5 12.2l2.4 2.4 4.6-5"/>',
+  chevron: '<path d="M9 5l7 7-7 7"/>',
+};
+const pfSvg = (name, cls = '') => `<svg class="pf-svg ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${PF_ICON_PATHS[name] || ''}</svg>`;
+const pfYmd = (iso) => {
+  if (!iso) return '—';
+  const dt = new Date(iso);
+  if (Number.isNaN(dt.getTime())) return '—';
+  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+};
+const pfSheetHead = (title, sub = '') => `<div class="bw-sheet-grip" aria-hidden="true"></div>
+  <div class="bw-sheet-head"><h3>${title}${sub ? ` <span>${sub}</span>` : ''}</h3><button class="bw-sheet-close" type="button" data-bw-close aria-label="Close">✕</button></div>`;
+function pfMountSheet(html) {
+  const root = document.getElementById('bwSheetRoot');
+  if (!root) return null;
+  root.innerHTML = `<div class="bw-sheet-backdrop" data-bw-backdrop="1"><div class="bw-sheet pf-sheet" role="dialog" aria-modal="true">${html}</div></div>`;
+  document.documentElement.style.overflow = 'hidden';
+  return root.querySelector('.pf-sheet');
+}
+const pfStatusChip = (v) => {
+  const s = String(v || '—').toLowerCase();
+  const cls = ['verified', 'active', 'completed'].includes(s) ? 'ok' : ['blocked', 'rejected'].includes(s) ? 'bad' : 'warn';
+  return `<span class="pf-chip ${cls}">${esc(v || '—')}</span>`;
+};
+const pfSheetLoading = (text = 'লোড হচ্ছে…') => `<div class="pf-sheet-loading"><span class="spinner"></span><span>${esc(text)}</span></div>`;
+
+async function openProfileSheet(kind, data) {
+  const { p, s, fav, promos = [] } = data;
+
+  if (kind === 'account') {
+    const rows = [
+      ['Player ID', `<span class="mono">${esc(p.id)}</span> <button class="pf-mini-copy" type="button" data-bw-copy="${esc(p.id)}" aria-label="Copy player ID">${pfSvg('copy')}</button>`],
+      ['Nickname', esc(p.name)],
+      ['Username', `@${esc(p.username)}`],
+      ['Email', esc(p.email || '—')],
+      ['Phone', esc(p.phone || '—')],
+      ['Tier', `<span class="pf-chip gold">${esc(p.tier || 'Member')}</span>`],
+      ['Status', pfStatusChip(p.status)],
+      ['KYC', pfStatusChip(p.kyc)],
+      ['Joined', esc(pfYmd(p.joinedAt))],
+      ['Last active', esc(timeAgo(p.lastActiveAt))],
+      ['Favorite category', fav ? `${fav.icon} ${esc(fav.label)}` : '—'],
+      ['Balance', `<b class="gold">${fmtMoney(p.balance)}</b>`],
+    ];
+    pfMountSheet(`${pfSheetHead('My Account', 'Account details')}
+      <div class="pf-acct-head">
+        <span class="pf-avatar pf-avatar-sm" style="background:${avatarBg(p.avatarHue)}"><span>${esc(initials(p.name))}</span></span>
+        <div class="pf-acct-id"><b>${esc(p.name)}</b><small>@${esc(p.username)} · ${esc(p.tier || 'Member')} tier</small></div>
+      </div>
+      <div class="pf-kv-list">${rows.map(([k, v]) => `<div class="pf-kv"><span>${k}</span><b>${v}</b></div>`).join('')}</div>
+      <div class="pf-sheet-actions">
+        <a class="btn btn-primary btn-sm" href="#/wallet" data-bw-close>👛 Wallet</a>
+        <a class="btn btn-sm" href="#/history" data-bw-close>📜 Bet History</a>
+        <a class="btn btn-sm" href="#/promotions" data-bw-close>🎁 Promotions</a>
+      </div>
+      <p class="bw-sheet-note" style="margin:10px 0 0">🧪 Demo account — প্রোফাইল এডিটিং ও পাসওয়ার্ড পরিবর্তন এই ডেমোতে সক্রিয় নয়।</p>`);
+    return;
+  }
+
+  if (kind === 'bank') {
+    pfMountSheet(`${pfSheetHead('Bank Account', 'Payment methods')}
+      <p class="bw-sheet-note">ডিপোজিট ও উইথড্রর জন্য চালু পেমেন্ট মেথড ও তাদের একাউন্ট তথ্য। নাম্বার কপি করে পেমেন্ট অ্যাপে ব্যবহার করুন।</p>
+      <div id="pfBankBody">${pfSheetLoading()}</div>`);
+    try {
+      const [mRes, rRes] = await Promise.all([
+        api('/payment-methods').catch(() => ({ data: { methods: [] } })),
+        api('/payments/records?type=withdrawal&limit=50').catch(() => ({ data: { records: [] } })),
+      ]);
+      const body = document.getElementById('pfBankBody');
+      if (!body) return;
+      const methods = mRes?.data?.methods || [];
+      const recs = rRes?.data?.records || [];
+      const accounts = [];
+      recs.forEach((r) => {
+        if (r.accountNumber && !accounts.some((a) => a.accountNumber === r.accountNumber && a.method === r.method)) {
+          accounts.push({ method: r.method, accountNumber: r.accountNumber, at: r.createdAt });
+        }
+      });
+      body.innerHTML = `
+        ${methods.length ? `<div class="pf-bank-list">${methods.map((m) => `
+          <div class="pf-bank-card">
+            <div class="pf-bank-top">
+              <span class="pf-bank-ico" style="--pm:${esc(m.color || '#7c5cff')}">${esc(m.icon || '💳')}</span>
+              <div class="pf-bank-name"><b>${esc(m.name)}</b><small>${esc(m.nameBn || '')}${m.accountType ? ' · ' + esc(m.accountType) : ''}</small></div>
+              ${m.bonusPercent ? `<span class="pf-chip ok">+${m.bonusPercent}% bonus</span>` : ''}
+            </div>
+            <div class="pf-bank-num"><code>${esc(m.accountNumber || '—')}</code>${m.accountNumber ? `<button class="pf-mini-copy" type="button" data-bw-copy="${esc(m.accountNumber)}" aria-label="Copy account number">${pfSvg('copy')}</button>` : ''}</div>
+            <div class="pf-bank-meta">
+              <span>Min ${fmtMoney(m.minAmount, 0)}</span><span>Max ${fmtMoney(m.maxAmount, 0)}</span><span>Fee ${m.feePercent || 0}%</span>
+            </div>
+            ${m.instructions ? `<div class="muted small" style="margin-top:6px">${esc(m.instructions)}</div>` : ''}
+          </div>`).join('')}</div>` : `<div class="pf-empty">এই মুহূর্তে কোনো পেমেন্ট মেথড চালু নেই।</div>`}
+        ${accounts.length ? `<div class="pf-sec-title">আপনার আগের payout একাউন্ট</div>
+          <div class="pf-bank-list">${accounts.slice(0, 4).map((a) => `<div class="pf-bank-card pf-bank-saved"><div class="pf-bank-top"><span class="pf-bank-ico" style="--pm:#22c55e">🏦</span><div class="pf-bank-name"><b>${esc(a.method || 'Account')}</b><small>${esc(fmtDate(a.at))}</small></div></div><div class="pf-bank-num"><code>${esc(a.accountNumber)}</code><button class="pf-mini-copy" type="button" data-bw-copy="${esc(a.accountNumber)}" aria-label="Copy saved account">${pfSvg('copy')}</button></div></div>`).join('')}</div>` : ''}
+        <div class="pf-sheet-actions">
+          <a class="btn btn-primary btn-sm" href="#/deposit" data-bw-close>⬇️ Deposit</a>
+          <a class="btn btn-violet btn-sm" href="#/withdraw" data-bw-close>⬆️ Withdraw</a>
+          <a class="btn btn-sm" href="#/records" data-bw-close>🧾 Records</a>
+        </div>
+        <p class="bw-sheet-note" style="margin:10px 0 0">🧪 ডেমো পেমেন্ট তথ্য — কোনো আসল একাউন্ট নয়।</p>`;
+    } catch (e) {
+      const body = document.getElementById('pfBankBody');
+      if (body) body.innerHTML = `<div class="pf-empty">লোড করা যায়নি: ${esc(e.message)}</div>`;
+    }
+    return;
+  }
+
+  if (kind === 'pnl') {
+    pfMountSheet(`${pfSheetHead('Profit And Loss', 'Client-side summary')}
+      <p class="bw-sheet-note">আপনার ডেমো বেট ও ট্রানজেকশন থেকে হিসাব করা সারসংক্ষেপ।</p>
+      <div id="pfPnlBody">${pfSheetLoading()}</div>`);
+    try {
+      const betsData = (await api('/bets?limit=300')).data;
+      const body = document.getElementById('pfPnlBody');
+      if (!body) return;
+      const bets = betsData.bets || [];
+      const cats = {};
+      bets.forEach((b) => {
+        const k = b.category || 'other';
+        if (!cats[k]) cats[k] = { bet: 0, win: 0, rounds: 0 };
+        cats[k].bet += Number(b.betAmount || 0);
+        cats[k].win += Number(b.winAmount || 0);
+        cats[k].rounds += 1;
+      });
+      const net = s.totalWin - s.totalBet;
+      const netDep = s.deposits - s.withdrawals;
+      const avgBet = s.rounds ? s.totalBet / s.rounds : 0;
+      const catRows = Object.entries(cats).sort((a, b) => (b[1].bet - a[1].bet)).map(([id, v]) => {
+        const c = catLabel(id);
+        const cn = v.win - v.bet;
+        return `<div class="pf-kv"><span>${c.icon} ${esc(c.label)} <small class="muted">· ${fmtNum(v.rounds)} round${v.rounds === 1 ? '' : 's'}</small></span><b class="${cn >= 0 ? 'green' : 'red'}">${cn >= 0 ? '+' : '−'}${fmtMoney(Math.abs(cn))}</b></div>`;
+      }).join('');
+      body.innerHTML = `
+        <div class="pf-pnl-hero ${net >= 0 ? 'up' : 'down'}">
+          <small>Net gaming result · উইন − বেট</small>
+          <b>${net >= 0 ? '+' : '−'}${fmtMoney(Math.abs(net))}</b>
+          <span>${s.rounds} rounds played · GGR ${fmtMoney(s.ggr)}</span>
+        </div>
+        <div class="pf-kv-list">
+          <div class="pf-kv"><span>Total bet / মোট বেট</span><b>${fmtMoney(s.totalBet)}</b></div>
+          <div class="pf-kv"><span>Total win / মোট উইন</span><b class="green">${fmtMoney(s.totalWin)}</b></div>
+          <div class="pf-kv"><span>Average bet per round</span><b>${fmtMoney(avgBet)}</b></div>
+          <div class="pf-kv"><span>Deposits (completed)</span><b class="green">+${fmtMoney(s.deposits)}</b></div>
+          <div class="pf-kv"><span>Withdrawals (completed)</span><b class="red">−${fmtMoney(s.withdrawals)}</b></div>
+          <div class="pf-kv"><span>Pending withdrawals</span><b class="gold">${fmtMoney(s.pendingWithdrawals)}</b></div>
+          <div class="pf-kv"><span>Net deposited (completed)</span><b class="${netDep >= 0 ? 'green' : 'red'}">${netDep >= 0 ? '+' : '−'}${fmtMoney(Math.abs(netDep))}</b></div>
+        </div>
+        ${catRows ? `<div class="pf-sec-title">By category <span>${bets.length >= 300 ? 'last 300 rounds' : fmtNum(bets.length) + ' rounds'}</span></div><div class="pf-kv-list">${catRows}</div>` : ''}
+        <p class="bw-sheet-note" style="margin:10px 0 0">🧪 ডেমো ডেটা থেকে ক্লায়েন্ট-সাইড হিসাব; কোনো আসল লাভ-ক্ষতি নয়।</p>`;
+    } catch (e) {
+      const body = document.getElementById('pfPnlBody');
+      if (body) body.innerHTML = `<div class="pf-empty">লোড করা যায়নি: ${esc(e.message)}</div>`;
+    }
+    return;
+  }
+
+  if (kind === 'rewards') {
+    pfMountSheet(`${pfSheetHead('My Rewards', 'Promotions & bonuses')}
+      <p class="bw-sheet-note">চলমান প্রমোশন ও আপনার ক্লেইম স্ট্যাটাস। বোনাস ক্লেইম করলে ডেমো ব্যালেন্সে যোগ হয়।</p>
+      <div id="pfRewardsBody">${pfSheetLoading()}</div>`);
+    try {
+      const list = (await api('/promotions')).data || promos;
+      const body = document.getElementById('pfRewardsBody');
+      if (!body) return;
+      const unclaimed = list.filter((x) => !x.claimed).length;
+      const claimed = list.filter((x) => x.claimed).length;
+      body.innerHTML = `
+        <div class="pf-mini-stats">
+          <div><b>${list.length}</b><small>Active offers</small></div>
+          <div><b class="gold">${unclaimed}</b><small>Unclaimed</small></div>
+          <div><b class="green">${claimed}</b><small>Claimed</small></div>
+        </div>
+        ${list.length ? `<div class="pf-reward-list">${list.map((x) => `
+          <div class="pf-reward-card ${x.claimed ? 'is-claimed' : ''}">
+            <span class="pf-reward-ico">${esc(x.icon || '🎁')}</span>
+            <div class="pf-reward-txt"><b>${esc(x.title)}</b><small>${esc(x.titleBn || x.desc || '')}</small>
+              <div class="pf-reward-tags"><span class="pf-chip gold">Bonus ${fmtMoney(x.bonus, 0)}</span><span class="pf-chip">Wagering ${x.wagering || 0}x</span></div>
+            </div>
+            <span class="pf-chip ${x.claimed ? 'ok' : 'gold'}">${x.claimed ? '✓ Claimed' : 'Available'}</span>
+          </div>`).join('')}</div>` : `<div class="pf-empty">এই মুহূর্তে কোনো প্রমোশন নেই।</div>`}
+        <div class="pf-sheet-actions">
+          <a class="btn btn-primary btn-sm" href="#/promotions" data-bw-close>🎁 সব প্রমোশন দেখুন</a>
+        </div>
+        <p class="bw-sheet-note" style="margin:10px 0 0">🧪 সব অফার ও বোনাস ডেমো ডেটা।</p>`;
+    } catch (e) {
+      const body = document.getElementById('pfRewardsBody');
+      if (body) body.innerHTML = `<div class="pf-empty">লোড করা যায়নি: ${esc(e.message)}</div>`;
+    }
+    return;
+  }
+
+  if (kind === 'messages') {
+    const anns = (state.meta?.announcements || []).filter((a) => a.active !== false);
+    pfMountSheet(`${pfSheetHead('Internal Message', 'Announcements')}
+      <p class="bw-sheet-note">অ্যাপের চলমান ঘোষণা ও নোটিশ।</p>
+      ${anns.length ? `<div class="pf-msg-list">${anns.map((a) => `
+        <div class="pf-msg-card">
+          <span class="pf-msg-ico">${pfSvg('message')}</span>
+          <div><b>${esc(a.messageBn || a.message || '')}</b>${a.messageBn && a.message ? `<small>${esc(a.message)}</small>` : ''}</div>
+        </div>`).join('')}</div>` : `<div class="pf-empty">${pfSvg('message')}<b>কোনো নতুন বার্তা নেই</b><span>নতুন ঘোষণা এলে এখানে দেখা যাবে।</span></div>`}
+      <p class="bw-sheet-note" style="margin:10px 0 0">ঘোষণা অ্যাডমিন প্যানেল থেকে পরিচালিত হয়।</p>`);
+    return;
+  }
+
+  if (kind === 'security') {
+    pfMountSheet(`${pfSheetHead('Security Center', 'Account protection')}
+      <div class="pf-acct-head">
+        <span class="pf-sec-ico">${pfSvg('security')}</span>
+        <div class="pf-acct-id"><b>${esc(p.name)}</b><small>@${esc(p.username)} · ID ${esc(p.id)}</small></div>
+        ${pfStatusChip(p.status)}
+      </div>
+      <div class="pf-kv-list">
+        <div class="pf-kv"><span>KYC verification</span><b>${pfStatusChip(p.kyc)}</b></div>
+        <div class="pf-kv"><span>Last active</span><b>${esc(timeAgo(p.lastActiveAt))}</b></div>
+        <div class="pf-kv"><span>Joined</span><b>${esc(fmtDate(p.joinedAt))}</b></div>
+        <div class="pf-kv"><span>Session protection</span><b><span class="pf-chip ok">HttpOnly + Bearer</span></b></div>
+      </div>
+      <div class="pf-tip-card">
+        <b>${pfSvg('shield')} নিরাপত্তা টিপস</b>
+        <ul>
+          <li>পাসওয়ার্ড ও OTP কারো সাথে শেয়ার করবেন না।</li>
+          <li>সন্দেহজনক লিংক বা অ্যাপ থেকে লগইন এড়িয়ে চলুন।</li>
+          <li>সন্দেহ হলে সঙ্গে সঙ্গে সাপোর্টে যোগাযোগ করুন।</li>
+        </ul>
+      </div>
+      <div class="bw-channel-list">
+        <button class="bw-channel" type="button" data-bw-toast="🔐 পাসওয়ার্ড পরিবর্তন — শীঘ্রই আসছে। সহায়তার জন্য সাপোর্টে যোগাযোগ করুন।"><span class="ch-ico">🔑</span><span class="ch-txt"><b>Change Password</b><small>শীঘ্রই আসছে · Coming soon</small></span><span class="ch-arrow">›</span></button>
+        <button class="bw-channel" type="button" data-bw-toast="🛡️ Two-factor authentication — শীঘ্রই আসছে।"><span class="ch-ico">📱</span><span class="ch-txt"><b>Two-Factor Authentication</b><small>শীঘ্রই আসছে · Coming soon</small></span><span class="ch-arrow">›</span></button>
+        <button class="bw-channel" type="button" data-bw-open="support"><span class="ch-ico">🎧</span><span class="ch-txt"><b>Contact Support 24/7</b><small>সহায়তা ও নিরাপত্তা টিম</small></span><span class="ch-arrow">›</span></button>
+      </div>
+      <p class="bw-sheet-note" style="margin:10px 0 0">Agsoft secret key কখনো ব্রাউজারে পাঠানো হয় না — শুধু সার্ভার ব্যবহার করে।</p>`);
+    return;
+  }
+
+  if (kind === 'mission') {
+    pfMountSheet(`${pfSheetHead('Mission', 'Coming soon')}
+      <div class="pf-soon">
+        <span class="pf-soon-ico">${pfSvg('mission')}</span>
+        <b>মিশন সেন্টার শীঘ্রই আসছে</b>
+        <p>দৈনিক ও সাপ্তাহিক মিশন, প্রগ্রেস ট্র্যাকিং ও রিওয়ার্ড এই ডেমোতে এখনো চালু হয়নি। ততক্ষণ আপনার খেলার সারসংক্ষেপ দেখুন।</p>
+      </div>
+      <div class="pf-mini-stats">
+        <div><b>${fmtNum(s.rounds)}</b><small>Rounds played</small></div>
+        <div><b>${fmtMoney(s.totalBet)}</b><small>Total wagered</small></div>
+        <div><b>${fmtMoney(s.totalWin)}</b><small>Total won</small></div>
+      </div>
+      <div class="pf-sheet-actions">
+        <a class="btn btn-primary btn-sm" href="#/lobby" data-bw-close>🎮 খেলতে যান</a>
+        <a class="btn btn-sm" href="#/promotions" data-bw-close>🎁 প্রমোশন</a>
+      </div>`);
+    return;
+  }
+
+  if (kind === 'rebate') {
+    pfMountSheet(`${pfSheetHead('Rebate', 'Coming soon')}
+      <div class="pf-soon">
+        <span class="pf-soon-ico">${pfSvg('rebate')}</span>
+        <b>রিবেট প্রোগ্রাম শীঘ্রই আসছে</b>
+        <p>আপনার মোট বেটের ওপর রিবেট ক্যাশব্যাক এই ডেমোতে এখনো সক্রিয় নয়। চালু হলে এখানেই হিসাব দেখা যাবে।</p>
+      </div>
+      <div class="pf-kv-list">
+        <div class="pf-kv"><span>Total wagered / মোট বেট</span><b>${fmtMoney(s.totalBet)}</b></div>
+        <div class="pf-kv"><span>Rounds played</span><b>${fmtNum(s.rounds)}</b></div>
+        <div class="pf-kv"><span>Rebate status</span><b><span class="pf-chip warn">Not active yet</span></b></div>
+      </div>
+      <div class="pf-sheet-actions">
+        <a class="btn btn-primary btn-sm" href="#/promotions" data-bw-close>🎁 চলমান অফার দেখুন</a>
+        <button class="btn btn-sm" type="button" data-bw-open="support">🎧 Support</button>
+      </div>`);
+    return;
+  }
+
+  if (kind === 'suggestion') {
+    pfMountSheet(`${pfSheetHead('Suggestion', 'Feedback')}
+      <p class="bw-sheet-note">আপনার মতামত আমাদের উন্নতিতে সাহায্য করে। নিচে লিখে ইমেইল ক্লায়েন্টে পাঠান।</p>
+      <form id="pfSuggestionForm" class="col pf-form">
+        <div class="field"><label>বিষয় / Topic</label>
+          <select class="select" name="topic"><option>General</option><option>Deposit</option><option>Withdrawal</option><option>Game</option><option>Security</option><option>Other</option></select>
+        </div>
+        <div class="field"><label>আপনার বার্তা / Message</label>
+          <textarea class="input" name="message" rows="4" placeholder="আপনার মতামত বা সমস্যা লিখুন…" required></textarea>
+        </div>
+        <button class="btn btn-primary btn-block" type="submit">✉️ ইমেইলে পাঠান</button>
+      </form>
+      <div class="pf-sheet-actions">
+        <button class="btn btn-sm" type="button" data-bw-copy="support@bigwin1cr.demo">📋 support@bigwin1cr.demo</button>
+        <button class="btn btn-sm" type="button" data-bw-open="support">🎧 Customer Service</button>
+      </div>
+      <p class="bw-sheet-note" style="margin:10px 0 0">🧪 ডেমো: কোনো ইন-অ্যাপ ফিডব্যাক এন্ডপয়েন্ট নেই — মেসেজটি আপনার ইমেইল ক্লায়েন্টে খুলবে।</p>`);
+    const form = document.getElementById('pfSuggestionForm');
+    form?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const fd = new FormData(form);
+      const msg = String(fd.get('message') || '').trim();
+      if (!msg) { toast('অনুগ্রহ করে আপনার বার্তা লিখুন', 'error'); return; }
+      const topic = String(fd.get('topic') || 'General');
+      const subject = encodeURIComponent(`[BigWin1CR Suggestion] ${topic}`);
+      const body = encodeURIComponent(`${msg}\n\n— ${p.name} (@${p.username}) · ID ${p.id}`);
+      window.location.href = `mailto:support@bigwin1cr.demo?subject=${subject}&body=${body}`;
+      toast('ইমেইল ক্লায়েন্ট খোলা হচ্ছে… (ডেমো)', 'info');
+    });
+    return;
+  }
+
+  if (kind === 'help') {
+    const faqs = [
+      ['কীভাবে ডিপোজিট করব?', 'Deposit পেজে পেমেন্ট মেথড বেছে নিন, অ্যামাউন্ট দিন ও রিকোয়েস্ট পাঠান। ডেমোতে রিকোয়েস্ট PENDING থাকে এবং অ্যাডমিন অনুমোদনের পর ব্যালেন্সে যোগ হয়।', '#/deposit'],
+      ['উইথড্র কত সময় নেয়?', 'উইথড্র রিকোয়েস্ট করলে অ্যামাউন্ট সঙ্গে সঙ্গে হোল্ড হয়। অ্যাডমিন অনুমোদন করলে পেআউট সম্পন্ন হয়, রিজেক্ট করলে ব্যালেন্সে ফেরত যায়।', '#/withdraw'],
+      ['আমার ব্যালেন্স কি আসল?', 'এই অ্যাপ এখন DEMO মোডে চলছে — ব্যালেন্স, বেট, ডিপোজিট ও উইথড্র সবই সিমুলেটেড, কোনো আসল টাকা নয়।', ''],
+      ['রেকর্ড কোথায় দেখব?', 'Deposit Record, Withdrawal Record ও Transaction History সব পেমেন্ট রেকর্ডস পেজে পাবেন; Bet History আলাদা পেজে।', '#/records'],
+      ['কীভাবে সাপোর্টে যোগাযোগ করব?', 'Customer Service আইকনে ট্যাপ করুন — লাইভ চ্যাট, Telegram ও ইমেইল চ্যানেলের তথ্য পাবেন।', ''],
+    ];
+    pfMountSheet(`${pfSheetHead('Help Center', 'FAQ')}
+      <p class="bw-sheet-note">সাধারণ প্রশ্নের উত্তর ও দ্রুত লিংক।</p>
+      <div class="pf-faq-list">
+        ${faqs.map(([q, a, href]) => `<details class="pf-faq"><summary>${esc(q)}<span>+</span></summary><p>${esc(a)}${href ? ` <a href="${href}" data-bw-close>দেখুন →</a>` : ''}</p></details>`).join('')}
+      </div>
+      <div class="pf-sheet-actions">
+        <button class="btn btn-primary btn-sm" type="button" data-bw-open="support">🎧 Customer Service 24/7</button>
+        <button class="btn btn-sm" type="button" data-pf-sheet="suggestion">💬 Suggestion</button>
+      </div>`);
+    document.querySelectorAll('#bwSheetRoot [data-pf-sheet]').forEach((b) => b.addEventListener('click', () => openProfileSheet(b.dataset.pfSheet, data)));
+    return;
+  }
+}
+
 async function renderProfile() {
-  $('#app').innerHTML = shell('profile', `<div class="loading-screen"><span class="spinner"></span><span>প্রোফাইল লোড হচ্ছে…</span></div>`);
-  let d;
-  try { d = (await api('/profile')).data; }
-  catch (e) { $('#view').innerHTML = `<div class="empty-state"><div class="big">👤</div><b>প্রোফাইল লোড হয়নি</b>${esc(e.message)}</div>`; return; }
+  $('#app').innerHTML = shell('profile', `<div class="loading-screen"><span class="spinner"></span><span>Member Center লোড হচ্ছে…</span></div>`);
+  let d, promos = [];
+  try {
+    const [prof, promoRes] = await Promise.all([
+      api('/profile'),
+      api('/promotions').catch(() => null),
+    ]);
+    d = prof.data;
+    promos = promoRes?.data || [];
+  } catch (e) {
+    $('#view').innerHTML = `<div class="empty-state"><div class="big">👤</div><b>প্রোফাইল লোড হয়নি</b>${esc(e.message)}</div>`;
+    return;
+  }
   const p = d.player, s = d.stats;
   const fav = d.favoriteCategory ? catLabel(d.favoriteCategory) : null;
+  const announcements = (state.meta?.announcements || []).filter((a) => a.active !== false);
+  const rewardsCount = promos.filter((x) => !x.claimed).length;
+  const msgCount = announcements.length;
+  const tierLabel = /^vip/i.test(String(p.tier || '')) ? p.tier : `VIP ${p.tier || 'Member'}`;
+  const balText = Number(p.balance || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const ribbonLabel = p.kyc === 'verified' ? 'Verified' : 'Member';
+
+  const items = [
+    { label: 'My Rewards', icon: 'rewards', sheet: 'rewards', badge: rewardsCount },
+    { label: 'Bet History', icon: 'bet', href: '#/history' },
+    { label: 'Profit And Loss', icon: 'pnl', sheet: 'pnl' },
+    { label: 'Deposit Record', icon: 'dep', href: '#/records?type=deposit' },
+    { label: 'Withdrawal Record', icon: 'wd', href: '#/records?type=withdrawal' },
+    { label: 'Transaction History', icon: 'txn', href: '#/records' },
+    { label: 'My Account', icon: 'account', sheet: 'account' },
+    { label: 'Security Center', icon: 'security', sheet: 'security' },
+    { label: 'Invite Friends', icon: 'invite', open: 'agent' },
+    { label: 'Mission', icon: 'mission', sheet: 'mission' },
+    { label: 'Rebate', icon: 'rebate', sheet: 'rebate' },
+    { label: 'Internal Message', icon: 'message', sheet: 'messages', badge: msgCount },
+    { label: 'Suggestion', icon: 'suggestion', sheet: 'suggestion' },
+    { label: 'Customer Service', icon: 'service', open: 'support' },
+    { label: 'Help Center', icon: 'help', sheet: 'help' },
+    { label: 'Logout', icon: 'logout', logout: true, cls: 'pf-item-danger' },
+  ];
+  const itemInner = (it) => `<span class="pf-ico">${pfSvg(it.icon)}${it.badge > 0 ? `<span class="pf-badge">${it.badge > 999 ? '999+' : it.badge}</span>` : ''}</span><span class="pf-label">${it.label}</span>`;
+  const itemHtml = (it) => {
+    if (it.href) return `<a class="pf-item" href="${it.href}">${itemInner(it)}</a>`;
+    if (it.open) return `<button class="pf-item" type="button" data-bw-open="${it.open}">${itemInner(it)}</button>`;
+    if (it.logout) return `<button class="pf-item pf-item-danger" type="button" data-bw-logout="1">${itemInner(it)}</button>`;
+    return `<button class="pf-item" type="button" data-pf-sheet="${it.sheet}">${itemInner(it)}</button>`;
+  };
+
   const view = `
-    <div class="page-head"><div><h1>👤 প্রোফাইল <span class="muted" style="font-size:15px;font-weight:500">My Profile</span></h1><p>আপনার অ্যাকাউন্ট, টিয়ার ও খেলার সারসংক্ষেপ।</p></div></div>
-    <div class="profile-grid">
-      <div class="card profile-card">
-        <div class="avatar avatar-xl" style="background:${avatarBg(p.avatarHue)}">${esc(initials(p.name))}</div>
-        <h2>${esc(p.name)}</h2>
-        <div class="username">@${esc(p.username)}</div>
-        <div class="row" style="justify-content:center;gap:6px;margin-top:10px">
-          <span class="badge badge-gold">👑 ${esc(p.tier)}</span>
-          <span class="badge badge-green">● ${esc(p.status)}</span>
-          <span class="badge badge-cyan">KYC ${esc(p.kyc)}</span>
-        </div>
-        <div class="kv-list">
-          <div class="kv"><span>প্লেয়ার আইডি</span><b class="mono">${esc(p.id)}</b></div>
-          <div class="kv"><span>ইমেইল</span><b>${esc(p.email)}</b></div>
-          <div class="kv"><span>ফোন</span><b>${esc(p.phone)}</b></div>
-          <div class="kv"><span>যোগদান</span><b>${esc(fmtDate(p.joinedAt))}</b></div>
-          <div class="kv"><span>সর্বশেষ সক্রিয়</span><b>${esc(timeAgo(p.lastActiveAt))}</b></div>
-          <div class="kv"><span>প্রিয় ক্যাটাগরি</span><b>${fav ? `${fav.icon} ${esc(fav.label)}` : '—'}</b></div>
-        </div>
-        <button class="btn btn-danger btn-block mt-2" id="logoutBtn">🚪 লগআউট / Logout</button>
-      </div>
-      <div class="col gap-lg">
-        <div class="stat-grid">
-          <div class="stat-card" style="--accent:#f5b942"><div class="label">ব্যালেন্স</div><div class="value">${fmtMoney(p.balance)}</div><div class="foot">Demo wallet</div></div>
-          <div class="stat-card" style="--accent:#7c5cff"><div class="label">রাউন্ড</div><div class="value">${fmtNum(s.rounds)}</div><div class="foot">Total rounds</div></div>
-          <div class="stat-card" style="--accent:#22d3ee"><div class="label">মোট বেট</div><div class="value">${fmtMoney(s.totalBet)}</div><div class="foot">Wagered</div></div>
-          <div class="stat-card" style="--accent:#22c55e"><div class="label">মোট উইন</div><div class="value">${fmtMoney(s.totalWin)}</div><div class="foot">Won</div></div>
-        </div>
-        <div class="card">
-          <div class="card-title">💳 আর্থিক সারসংক্ষেপ <span class="sub">Financial summary</span></div>
-          <div class="kv-list">
-            <div class="kv"><span>মোট ডিপোজিট (completed)</span><b class="green">+${fmtMoney(s.deposits)}</b></div>
-            <div class="kv"><span>মোট উইথড্র (completed)</span><b class="red">−${fmtMoney(s.withdrawals)}</b></div>
-            <div class="kv"><span>পেন্ডিং উইথড্র</span><b class="gold">${fmtMoney(s.pendingWithdrawals)}</b></div>
-            <div class="kv"><span>নেট গেমিং ফলাফল</span><b class="${s.totalWin - s.totalBet >= 0 ? 'green' : 'red'}">${s.totalWin - s.totalBet >= 0 ? '+' : '−'}${fmtMoney(Math.abs(s.totalWin - s.totalBet))}</b></div>
-            <div class="kv"><span>হাউস GGR (ডেমো)</span><b>${fmtMoney(s.ggr)}</b></div>
+    <div class="pf-wrap">
+      <section class="pf-hero" aria-label="Profile card">
+        <div class="pf-card">
+          <svg class="pf-crown" viewBox="0 0 200 150" aria-hidden="true"><path d="M20 108 8 42l46 31L100 16l46 57 46-31-12 66Z" fill="currentColor"/><rect x="20" y="116" width="160" height="16" rx="5" fill="currentColor"/></svg>
+          <button class="pf-ribbon" type="button" data-pf-sheet="account" aria-label="Account status">
+            ${pfSvg('check')}<span>${ribbonLabel}</span>${pfSvg('chevron')}
+          </button>
+          <div class="pf-card-top">
+            <div class="pf-avatar" style="background:${avatarBg(p.avatarHue ?? 220)}">
+              <span>${esc(initials(p.name))}</span>
+              ${p.kyc === 'verified' ? `<i class="pf-avatar-check" title="KYC verified">${pfSvg('shield')}</i>` : ''}
+            </div>
+            <div class="pf-id">
+              <span class="pf-vip">${pfSvg('shield')}<b>${esc(tierLabel)}</b></span>
+              <div class="pf-name-row">
+                <b class="pf-username">${esc(p.username)}</b>
+                <button class="pf-copy" type="button" data-bw-copy="${esc(p.username)}" aria-label="Copy username">${pfSvg('copy')}</button>
+              </div>
+              <div class="pf-meta"><span>Nickname:</span> ${esc(p.name)}</div>
+              <div class="pf-meta"><span>Joined:</span> ${esc(pfYmd(p.joinedAt))}</div>
+            </div>
+          </div>
+          <div class="pf-card-bottom">
+            <div class="pf-balance-row">
+              <div class="pf-balance"><span class="pf-cur">৳</span><span id="pfBalanceAmt">${balText}</span></div>
+              <button class="pf-refresh" id="pfRefresh" type="button" aria-label="Refresh balance">${pfSvg('refresh')}</button>
+            </div>
+            <div class="pf-actions">
+              <a class="pf-act pf-act-primary" href="#/deposit">Deposit</a>
+              <a class="pf-act" href="#/withdraw">Withdrawal</a>
+              <button class="pf-act" type="button" data-pf-sheet="bank">Bank Account</button>
+            </div>
           </div>
         </div>
-        <div class="card">
-          <div class="card-title">🛡️ নিরাপত্তা ও সেশন</div>
-          <p class="muted small" style="margin:0 0 12px">এই সেশনটি <span class="mono">HttpOnly</span> কুকি ও Bearer টোকেন দিয়ে সুরক্ষিত। Agsoft secret key কখনো ব্রাউজারে পাঠানো হয় না — শুধু সার্ভারের <span class="mono">provider/agsoft.js</span> সেটি ব্যবহার করে।</p>
-          <div class="row wrap">
-            <a class="btn" href="#/wallet">👛 ওয়ালেট</a>
-            <a class="btn" href="#/promotions">🎁 প্রমোশন</a>
-            <a class="btn btn-ghost" href="/admin">🛠️ Admin panel</a>
-          </div>
-        </div>
-      </div>
+      </section>
+
+      <div class="pf-mc-head"><span class="pf-mc-pill">Member Center</span><i></i></div>
+      <section class="pf-grid" aria-label="Member Center">
+        ${items.map(itemHtml).join('')}
+      </section>
+      <p class="pf-foot-note">${state.meta?.demoMode ? '🧪 DEMO account — সব ব্যালেন্স ও রেকর্ড সিমুলেটেড।' : 'BigWin1CR Member Center'}</p>
     </div>`;
+
   $('#app').innerHTML = shell('profile', view);
-  $('#logoutBtn').addEventListener('click', async () => {
-    try { await api('/auth/logout', { method: 'POST' }); } catch { /* ignore */ }
-    state.token = null; state.user = null; localStorage.removeItem('ag_token');
-    toast('লগআউট সম্পন্ন', 'success');
-    navigate('#/login');
+
+  const sheetData = { p, s, d, fav, promos };
+  $$('#app [data-pf-sheet]').forEach((btn) => btn.addEventListener('click', () => openProfileSheet(btn.dataset.pfSheet, sheetData)));
+
+  const refreshBtn = $('#pfRefresh');
+  refreshBtn?.addEventListener('click', async () => {
+    refreshBtn.classList.add('pf-spin');
+    try {
+      const me = await api('/auth/me');
+      if (me?.user) {
+        state.user = { ...state.user, ...me.user };
+        updateBalanceChip(me.user.balance);
+        const el = $('#pfBalanceAmt');
+        if (el) el.textContent = Number(me.user.balance || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        toast('ব্যালেন্স আপডেট হয়েছে', 'success');
+      }
+    } catch (e) {
+      toast(e.message || 'রিফ্রেশ ব্যর্থ', 'error');
+    } finally {
+      setTimeout(() => refreshBtn.classList.remove('pf-spin'), 450);
+    }
   });
 }
 
@@ -722,7 +1121,7 @@ async function render() {
     if (route.name === 'history') return await renderHistory();
     if (route.name === 'profile') return await renderProfile();
     if (route.name === 'promotions') return await renderPromotions();
-    if (['deposit', 'withdraw', 'records'].includes(route.name)) return await renderPayPage(route.name, { shell, state, api, toast, modal, esc, fmtMoney, fmtNum, fmtDate, navigate, updateBalanceChip });
+    if (['deposit', 'withdraw', 'records'].includes(route.name)) return await renderPayPage(route.name, { shell, state, api, toast, modal, esc, fmtMoney, fmtNum, fmtDate, navigate, updateBalanceChip, query: route.query || {} });
     return await renderLobby();
   } catch (e) {
     if (e.status === 401) {
