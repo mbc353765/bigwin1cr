@@ -29,7 +29,7 @@ const fmtDay = (iso) => { const d = new Date(iso); return d.toLocaleDateString('
 const initials = (name) => String(name || '?').split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
 const avatarBg = (hue) => `linear-gradient(135deg, hsl(${hue} 80% 58%), hsl(${(hue + 60) % 360} 80% 45%))`;
 const CAT_COLORS = { slots: '#7c5cff', fish: '#22d3ee', live: '#f43f5e', table: '#f5b942', crash: '#fb923c', arcade: '#22c55e' };
-const TXN_LABEL = { deposit: 'ডিপোজিট', withdrawal: 'উইথড্র', bet: 'বেট', win: 'উইন', refund: 'রিফান্ড', bonus: 'বোনাস', vip_reward: 'VIP টাস্ক রিওয়ার্ড', vip_gift: 'VIP লেভেল গিফট', adjustment: 'অ্যাডজাস্টমেন্ট' };
+const TXN_LABEL = { deposit: 'ডিপোজিট', withdrawal: 'উইথড্র', bet: 'বেট', win: 'উইন', refund: 'রিফান্ড', bonus: 'বোনাস', vip_reward: 'VIP টাস্ক রিওয়ার্ড', vip_gift: 'VIP বোনাস', adjustment: 'অ্যাডজাস্টমেন্ট' };
 const STATUS_BADGE = { completed: 'badge-green', pending: 'badge-amber', rejected: 'badge-red' };
 
 function toast(message, type = 'info') {
@@ -1591,40 +1591,42 @@ async function renderVip() {
   const stats = d.stats;
   const levels = d.levels || [];
   const tasks = d.tasks || [];
-  const lvIcon = (id) => levels.find((l) => l.id === id)?.icon || '🛡️';
+  const lvIcon = (id) => levels.find((l) => l.id === id)?.icon || '👑';
   const content = `
-    <div class="alert alert-demo mb-2"><span>👑</span><div><strong>LV666-style VIP system:</strong> লেভেল থ্রেশহোল্ড, ক্যাশব্যাক, উইথড্র লিমিট, গিফট ও টাস্ক এখান থেকে এডিট করুন। সেভ করলে সঙ্গে সঙ্গে প্লেয়ার <span class="mono">#/vip</span> পেজে দেখাবে (লেভেল প্রতি রিকোয়েস্টে রিয়েল বেট/ট্রানজেকশন থেকে হিসাব হয়)।</div></div>
+    <div class="alert alert-demo mb-2"><span>👑</span><div><strong>LV555-style 10-level VIP system (V1–V10):</strong> ডিপোজিট/বেট থ্রেশহোল্ড, লেভেল-আপ বোনাস, সাপ্তাহিক ও মাসিক বোনাস, ক্যাশব্যাক, উইথড্র লিমিট ও টাস্ক এখান থেকে এডিট করুন। সেভ করলে সঙ্গে সঙ্গে প্লেয়ার <span class="mono">#/vip</span> পেজে দেখাবে (লেভেল প্রতি রিকোয়েস্টে লাইফটাইম ডিপোজিট + বেট থেকে হিসাব হয়)।</div></div>
     <div class="vip-admin-stats">
       <div class="vip-admin-stat"><div class="k">Total Players</div><div class="v">${fmtNum(stats.totalPlayers)}</div><div class="s">সব প্লেয়ার</div></div>
       <div class="vip-admin-stat"><div class="k">Monthly Turnover</div><div class="v">${fmtMoney(stats.totalMonthlyTurnover, 0)}</div><div class="s">${esc(stats.monthKey)}</div></div>
-      <div class="vip-admin-stat"><div class="k">Total Claims</div><div class="v">${fmtNum(stats.claims.total)}</div><div class="s">${fmtNum(stats.claims.taskClaims)} task · ${fmtNum(stats.claims.giftClaims)} gift</div></div>
+      <div class="vip-admin-stat"><div class="k">Total Claims</div><div class="v">${fmtNum(stats.claims.total)}</div><div class="s">${fmtNum(stats.claims.levelUpClaims)} level-up · ${fmtNum(stats.claims.weeklyClaims)} weekly · ${fmtNum(stats.claims.monthlyClaims)} monthly · ${fmtNum(stats.claims.taskClaims)} task</div></div>
       <div class="vip-admin-stat"><div class="k">Rewards Paid</div><div class="v">${fmtMoney(stats.claims.totalAmount, 0)}</div><div class="s">মোট ভিআইপি রিওয়ার্ড</div></div>
     </div>
     <div class="vip-admin-levels">
       ${stats.playersPerLevel.map((l) => `<div class="vip-admin-lv" style="--sc:${esc(l.color)}">
-        <span class="ic">${esc(lvIcon(l.id))}</span><div><b>${esc(l.name)}</b><small>${esc(l.nameBn || '')}</small></div><span class="n">${fmtNum(l.count)}</span>
+        <span class="ic">${esc(lvIcon(l.id))}</span><div><b>${esc(l.code || l.name)}</b><small>${esc(l.nameBn || '')}</small></div><span class="n">${fmtNum(l.count)}</span>
       </div>`).join('')}
     </div>
     <div class="card mb-2">
-      <div class="panel-head"><h3>🏆 VIP লেভেল কনফিগ / Level configuration</h3><button class="btn btn-violet btn-sm" id="vipLevelsSave" type="button">💾 Save levels</button></div>
+      <div class="panel-head"><h3>🏆 VIP লেভেল কনফিগ (V1–V10) / Level configuration</h3><button class="btn btn-violet btn-sm" id="vipLevelsSave" type="button">💾 Save levels</button></div>
       <div class="vip-admin-table-wrap">
         <table class="vip-admin-table" id="vipLevelsTable">
-          <thead><tr><th>Level</th><th>Min turnover ৳</th><th>Keep turnover ৳</th><th>Cashback %</th><th>Daily withdraw ৳</th><th>Level-up gift ৳</th><th>Birthday ৳</th><th>Priority</th></tr></thead>
+          <thead><tr><th>Level</th><th>Deposit required ৳</th><th>Bet required ৳</th><th>Level-up bonus ৳</th><th>Weekly bonus ৳</th><th>Monthly bonus ৳</th><th>Cashback %</th><th>Daily withdraw ৳</th><th>Birthday ৳</th><th>Priority</th></tr></thead>
           <tbody>
             ${levels.map((l) => `<tr data-level-row="${esc(l.id)}">
-              <td><div class="lv-name"><span>${esc(l.icon)}</span><div>${esc(l.name)}<small>${esc(l.nameBn || '')}</small></div></div></td>
-              <td><input class="input" type="number" min="0" step="1000" data-level-field="minTurnover" value="${esc(l.minTurnover)}" aria-label="${esc(l.name)} min turnover" /></td>
-              <td><input class="input" type="number" min="0" step="1000" data-level-field="keepTurnover" value="${esc(l.keepTurnover)}" aria-label="${esc(l.name)} keep turnover" /></td>
-              <td><input class="input" type="number" min="0" max="100" step="0.1" data-level-field="cashbackPct" value="${esc(l.cashbackPct)}" aria-label="${esc(l.name)} cashback percent" /></td>
-              <td><input class="input" type="number" min="0" step="1000" data-level-field="dailyWithdrawLimit" value="${esc(l.dailyWithdrawLimit)}" aria-label="${esc(l.name)} daily withdraw limit" /></td>
-              <td><input class="input" type="number" min="0" step="100" data-level-field="levelUpGift" value="${esc(l.levelUpGift)}" aria-label="${esc(l.name)} level-up gift" /></td>
-              <td><input class="input" type="number" min="0" step="100" data-level-field="birthdayBonus" value="${esc(l.birthdayBonus)}" aria-label="${esc(l.name)} birthday bonus" /></td>
+              <td><div class="lv-name"><span>${esc(l.icon)}</span><div>${esc(l.code || l.name)} · ${esc(l.name)}<small>${esc(l.nameBn || '')} · ${esc(l.tierName || l.tier || '')}</small></div></div></td>
+              <td><input class="input" type="number" min="0" step="100" data-level-field="reqDeposit" value="${esc(l.reqDeposit)}" aria-label="${esc(l.code)} required deposit" /></td>
+              <td><input class="input" type="number" min="0" step="100" data-level-field="reqBet" value="${esc(l.reqBet)}" aria-label="${esc(l.code)} required bet" /></td>
+              <td><input class="input" type="number" min="0" step="5" data-level-field="levelUpBonus" value="${esc(l.levelUpBonus)}" aria-label="${esc(l.code)} level-up bonus" /></td>
+              <td><input class="input" type="number" min="0" step="5" data-level-field="weeklyBonus" value="${esc(l.weeklyBonus)}" aria-label="${esc(l.code)} weekly bonus" /></td>
+              <td><input class="input" type="number" min="0" step="10" data-level-field="monthlyBonus" value="${esc(l.monthlyBonus)}" aria-label="${esc(l.code)} monthly bonus" /></td>
+              <td><input class="input" type="number" min="0" max="100" step="0.05" data-level-field="cashbackPct" value="${esc(l.cashbackPct)}" aria-label="${esc(l.code)} cashback percent" /></td>
+              <td><input class="input" type="number" min="0" step="1000" data-level-field="dailyWithdrawLimit" value="${esc(l.dailyWithdrawLimit)}" aria-label="${esc(l.code)} daily withdraw limit" /></td>
+              <td><input class="input" type="number" min="0" step="100" data-level-field="birthdayBonus" value="${esc(l.birthdayBonus)}" aria-label="${esc(l.code)} birthday bonus" /></td>
               <td class="nowrap">${esc(l.withdrawalPriority)}${l.personalManager ? '<br><small class="muted">👤 Manager</small>' : ''}</td>
             </tr>`).join('')}
           </tbody>
         </table>
       </div>
-      <div class="small muted mt-1">Bronze-এর min turnover ০ থাকবে; প্রতিটি লেভেলের threshold আগেরটির চেয়ে বেশি হতে হবে এবং keep turnover ≤ min turnover।</div>
+      <div class="small muted mt-1">V1-এর ডিপোজিট ও বেট ০ থাকবে; প্রতিটি লেভেলের threshold আগেরটির চেয়ে বেশি (বা সমান, অন্তত একটি বাড়তে হবে) হতে হবে। ডিপোজিট ও বেট দুটোই পূরণ হলেই লেভেল অর্জিত হয়।</div>
     </div>
     <div class="panel-head"><div><h2 style="margin:0;font-size:18px">🎯 VIP টাস্ক ম্যানেজমেন্ট</h2><div class="muted small">${tasks.filter((t) => t.enabled).length} enabled / ${tasks.length} total · প্লেয়াররা প্রতিটি টাস্ক প্রতি পিরিয়ডে একবার ক্লেইম করতে পারে</div></div><button class="btn btn-violet btn-sm" id="vipNewTaskBtn" type="button">➕ New task</button></div>
     <div class="card mb-2 hidden" id="vipTaskEditor"><div class="panel-head"><h3 id="vipTaskEditorTitle">New task</h3><button class="btn btn-sm btn-ghost" id="vipTaskCancelBtn" type="button">Cancel</button></div><div id="vipTaskEditorBody"></div></div>
@@ -1662,9 +1664,9 @@ async function renderVip() {
             ${claims.map((c) => `<tr>
               <td class="nowrap muted">${esc(fmtDate(c.claimedAt))}</td>
               <td><b>${esc(c.playerName)}</b><div class="muted small">@${esc(c.playerUsername)} · ${esc(c.playerId)}</div></td>
-              <td>${c.kind === 'level_gift' ? `🎁 Level gift${c.levelName ? ' · ' + esc(c.levelName) : ''}` : '🎯 Task reward'}</td>
+              <td>${c.kind === 'level_up' || c.kind === 'level_gift' ? `🎁 Level-up bonus${c.levelCode || c.levelName ? ' · ' + esc(c.levelCode || c.levelName) : ''}` : c.kind === 'weekly' ? `📅 Weekly bonus${c.levelCode ? ' · ' + esc(c.levelCode) : ''}` : c.kind === 'monthly' ? `🗓️ Monthly bonus${c.levelCode ? ' · ' + esc(c.levelCode) : ''}` : '🎯 Task reward'}</td>
               <td class="nowrap"><b class="green">+${fmtMoney(c.amount, 0)}</b></td>
-              <td class="muted small">${esc(c.kind === 'level_gift' ? (c.levelId || '') : (c.taskTitle || c.taskId || ''))}<div class="mono">${esc(c.periodKey || '')}</div></td>
+              <td class="muted small">${esc(c.kind === 'task' ? (c.taskTitle || c.taskId || '') : (c.levelCode || c.levelName || c.levelId || ''))}<div class="mono">${esc(c.periodKey || '')}</div></td>
             </tr>`).join('') || '<tr><td colspan="5" class="empty">এখনো কোনো ক্লেইম নেই।</td></tr>'}
           </tbody>
         </table>

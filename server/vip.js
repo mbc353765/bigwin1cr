@@ -1,150 +1,123 @@
 /**
- * LV666-style VIP system (VIP levels + VIP tasks + admin management).
- * Zero dependencies. Levels are derived from real bets/transactions on every request
- * (never stored on the player); claims are persisted in s.vipClaims / s.vipProgress.
+ * LV555-style 10-level VIP system (V1–V10) + VIP tasks + admin management.
+ * Zero dependencies. Levels are derived from real lifetime deposits + lifetime bets
+ * on every request (never stored on the player); claims are persisted in
+ * s.vipClaims / s.vipProgress.
  *
- * Defaults mirror the lv666.com reference model:
- *   Bronze (registration) → Silver ৳50k → Gold ৳2,00,000 → Platinum ৳10,00,000 → Diamond ৳30,00,000
- *   weekly cashback 0.3% / 0.5% / 0.7% / 0.9% / 1.2%
- *   daily withdrawal limit ৳25k / ৳50k / ৳1,00,000 / ৳2,00,000 / ৳5,00,000
- *   level-up gift — / ৳200 / ৳1,000 / ৳5,000 / ৳15,000
- *   birthday bonus from Silver, withdrawal priority Standard/Standard/Fast/Faster/Fastest,
- *   personal manager from Platinum, keeping a level needs 50% of that level's turnover.
+ * Default ladder (matches the lv555.game reference table):
+ *   V1  0 / 0 / 0        V2  300 / 3,000 / 15      V3  500 / 5,000 / 25
+ *   V4  700 / 7,000 / 40 V5  1,000 / 10,000 / 50   V6  2,000 / 20,000 / 75
+ *   V7  3,000 / 30,000 / 120  V8  5,000 / 50,000 / 180
+ *   V9  7,000 / 70,000 / 250  V10 10,000 / 100,000 / 350
+ *   (reqDeposit / reqBet / levelUpBonus)
+ * Both cumulative deposit AND cumulative bet thresholds must be met to reach a level.
+ * Crown tiers: V1–V2 silver/grey, V3–V5 gold/bronze, V6–V8 silver/blue, V9–V10 violet.
+ * Weekly bonus resets Monday 00:00 Asia/Dhaka; monthly bonus resets on the 1st.
  */
 import crypto from 'node:crypto';
 
 export const VIP_POINTS_RATE = 100; // 1 VIP point per ৳100 wagered
+export const VIP_SCHEMA_VERSION = 2;
 export const TASK_TYPES = ['daily', 'weekly', 'level'];
 export const TASK_METRICS = ['turnover', 'deposit', 'bets', 'gameRounds'];
+export const CLAIM_KINDS = ['task', 'level_up', 'level_gift', 'weekly', 'monthly'];
 
 const DH_OFFSET_MS = 6 * 3600 * 1000; // Asia/Dhaka (UTC+6), matches the rest of the app
 const round2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
 const num = (v, fallback = 0) => (Number.isFinite(Number(v)) ? Number(v) : fallback);
+const clampPct = (v) => Math.max(0, Math.min(100, Math.round((Number(v) || 0) * 10) / 10));
 
 /* ------------------------------ defaults ------------------------------ */
 
+const TIERS = {
+  silver: {
+    tier: 'silver', tierName: 'Silver', tierNameBn: 'সিলভার',
+    color: '#c7ccd8', color2: '#5b6475', gradient: ['#eef1f7', '#8a94a8'],
+  },
+  gold: {
+    tier: 'gold', tierName: 'Gold', tierNameBn: 'গোল্ড',
+    color: '#f3b25c', color2: '#8a4b0f', gradient: ['#ffd98a', '#d97706'],
+  },
+  blue: {
+    tier: 'blue', tierName: 'Blue', tierNameBn: 'ব্লু',
+    color: '#a9c8f5', color2: '#2f5fa8', gradient: ['#d7e8ff', '#4f8fe0'],
+  },
+  violet: {
+    tier: 'violet', tierName: 'Violet', tierNameBn: 'ভায়োলেট',
+    color: '#b98cff', color2: '#5b2ca6', gradient: ['#e0c9ff', '#7c3aed'],
+  },
+};
+
+// [code, reqDeposit, reqBet, levelUpBonus, weeklyBonus, monthlyBonus, cashbackPct, dailyWithdrawLimit, birthdayBonus, withdrawalPriority, withdrawalPriorityBn, personalManager, tierKey, nameBn]
+const LEVEL_SEED = [
+  ['V1', 0, 0, 0, 10, 30, 0.3, 25000, 0, 'Standard', 'স্ট্যান্ডার্ড', false, 'silver', 'ভিআইপি ১'],
+  ['V2', 300, 3000, 15, 20, 60, 0.35, 30000, 300, 'Standard', 'স্ট্যান্ডার্ড', false, 'silver', 'ভিআইপি ২'],
+  ['V3', 500, 5000, 25, 30, 90, 0.45, 40000, 500, 'Fast', 'ফাস্ট', false, 'gold', 'ভিআইপি ৩'],
+  ['V4', 700, 7000, 40, 45, 130, 0.55, 50000, 800, 'Fast', 'ফাস্ট', false, 'gold', 'ভিআইপি ৪'],
+  ['V5', 1000, 10000, 50, 60, 180, 0.65, 75000, 1000, 'Fast', 'ফাস্ট', false, 'gold', 'ভিআইপি ৫'],
+  ['V6', 2000, 20000, 75, 90, 260, 0.75, 100000, 1500, 'Faster', 'ফাস্টার', false, 'blue', 'ভিআইপি ৬'],
+  ['V7', 3000, 30000, 120, 130, 380, 0.85, 150000, 2000, 'Faster', 'ফাস্টার', false, 'blue', 'ভিআইপি ৭'],
+  ['V8', 5000, 50000, 180, 180, 520, 0.95, 200000, 3000, 'Faster', 'ফাস্টার', true, 'blue', 'ভিআইপি ৮'],
+  ['V9', 7000, 70000, 250, 250, 720, 1.05, 300000, 5000, 'Fastest', 'ফাস্টেস্ট', true, 'violet', 'ভিআইপি ৯'],
+  ['V10', 10000, 100000, 350, 350, 1000, 1.2, 500000, 8000, 'Fastest', 'ফাস্টেস্ট', true, 'violet', 'ভিআইপি ১০'],
+];
+
+function buildLevel(seed, index) {
+  const [code, reqDeposit, reqBet, levelUpBonus, weeklyBonus, monthlyBonus, cashbackPct, dailyWithdrawLimit, birthdayBonus, withdrawalPriority, withdrawalPriorityBn, personalManager, tierKey, nameBn] = seed;
+  const t = TIERS[tierKey] || TIERS.silver;
+  const prev = index > 0 ? LEVEL_SEED[index - 1][0] : null;
+  const perks = [];
+  const perksBn = [];
+  if (index === 0) {
+    perks.push('Starting VIP level — start earning rewards');
+    perksBn.push('শুরুর ভিআইপি লেভেল — রিওয়ার্ড আর্জন শুরু করুন');
+  } else {
+    perks.push(`Everything in ${prev}`);
+    perksBn.push(`${prev}-এর সব সুবিধা`);
+  }
+  perks.push(`${cashbackPct}% weekly cashback`);
+  perksBn.push(`সাপ্তাহিক ${cashbackPct}% ক্যাশব্যাক`);
+  if (weeklyBonus > 0) { perks.push(`৳${weeklyBonus} weekly bonus`); perksBn.push(`সাপ্তাহিক ৳${weeklyBonus} বোনাস`); }
+  if (monthlyBonus > 0) { perks.push(`৳${monthlyBonus} monthly bonus`); perksBn.push(`মাসিক ৳${monthlyBonus} বোনাস`); }
+  if (levelUpBonus > 0) { perks.push(`৳${levelUpBonus} level-up bonus`); perksBn.push(`৳${levelUpBonus} লেভেল-আপ বোনাস`); }
+  if (birthdayBonus > 0) { perks.push(`Birthday bonus ৳${birthdayBonus}`); perksBn.push(`জন্মদিন বোনাস ৳${birthdayBonus}`); }
+  perks.push(`Daily withdrawal limit ৳${dailyWithdrawLimit.toLocaleString('en-US')}`);
+  perksBn.push(`দৈনিক উইথড্র লিমিট ৳${dailyWithdrawLimit.toLocaleString('en-US')}`);
+  perks.push(`${withdrawalPriority} withdrawal priority`);
+  perksBn.push(`${withdrawalPriorityBn} উইথড্র প্রায়োরিটি`);
+  if (personalManager) { perks.push('Dedicated personal manager'); perksBn.push('ডেডিকেটেড পার্সোনাল ম্যানেজার'); }
+
+  return {
+    id: 'v' + (index + 1),
+    code,
+    name: 'VIP ' + (index + 1),
+    nameBn,
+    icon: '👑',
+    tier: t.tier,
+    tierName: t.tierName,
+    tierNameBn: t.tierNameBn,
+    reqDeposit,
+    reqBet,
+    keepTurnover: 0,
+    levelUpBonus,
+    weeklyBonus,
+    monthlyBonus,
+    cashbackPct,
+    dailyWithdrawLimit,
+    birthdayBonus,
+    withdrawalPriority,
+    withdrawalPriorityBn,
+    personalManager,
+    color: t.color,
+    color2: t.color2,
+    gradient: [...t.gradient],
+    perks,
+    perksBn,
+  };
+}
+
 export function defaultVipLevels() {
-  return [
-    {
-      id: 'bronze', name: 'Bronze', nameBn: 'ব্রোঞ্জ', icon: '🛡️',
-      minTurnover: 0, keepTurnover: 0,
-      cashbackPct: 0.3, dailyWithdrawLimit: 25000, levelUpGift: 0, birthdayBonus: 0,
-      withdrawalPriority: 'Standard', withdrawalPriorityBn: 'স্ট্যান্ডার্ড', personalManager: false,
-      color: '#d08a4f', color2: '#5b3517', gradient: ['#e0995a', '#6b3f1d'],
-      perks: [
-        'Instant registration — no turnover needed',
-        '0.3% weekly cashback',
-        'Daily withdrawal limit ৳25,000',
-        'Standard withdrawal priority',
-        '24/7 customer support',
-      ],
-      perksBn: [
-        'সাথে সাথে রেজিস্ট্রেশন — টার্নওভার লাগে না',
-        'সাপ্তাহিক ০.৩% ক্যাশব্যাক',
-        'দৈনিক উইথড্র লিমিট ৳২৫,০০০',
-        'স্ট্যান্ডার্ড উইথড্র প্রায়োরিটি',
-        '২৪/৭ কাস্টমার সাপোর্ট',
-      ],
-    },
-    {
-      id: 'silver', name: 'Silver', nameBn: 'সিলভার', icon: '🎖️',
-      minTurnover: 50000, keepTurnover: 25000,
-      cashbackPct: 0.5, dailyWithdrawLimit: 50000, levelUpGift: 200, birthdayBonus: 500,
-      withdrawalPriority: 'Standard', withdrawalPriorityBn: 'স্ট্যান্ডার্ড', personalManager: false,
-      color: '#c0c7d6', color2: '#4b5563', gradient: ['#e2e8f0', '#64748b'],
-      perks: [
-        'Everything in Bronze',
-        '0.5% weekly cashback',
-        '৳200 level-up gift',
-        'Birthday bonus ৳500',
-        'Daily withdrawal limit ৳50,000',
-        'Standard withdrawal priority',
-      ],
-      perksBn: [
-        'ব্রোঞ্জের সব সুবিধা',
-        'সাপ্তাহিক ০.৫% ক্যাশব্যাক',
-        '৳২০০ লেভেল-আপ গিফট',
-        'জন্মদিন বোনাস ৳৫০০',
-        'দৈনিক উইথড্র লিমিট ৳৫০,০০০',
-        'স্ট্যান্ডার্ড উইথড্র প্রায়োরিটি',
-      ],
-    },
-    {
-      id: 'gold', name: 'Gold', nameBn: 'গোল্ড', icon: '👑',
-      minTurnover: 200000, keepTurnover: 100000,
-      cashbackPct: 0.7, dailyWithdrawLimit: 100000, levelUpGift: 1000, birthdayBonus: 1000,
-      withdrawalPriority: 'Fast', withdrawalPriorityBn: 'ফাস্ট', personalManager: false,
-      color: '#ffc94a', color2: '#8a5a08', gradient: ['#ffe08a', '#b9770e'],
-      perks: [
-        'Everything in Silver',
-        '0.7% weekly cashback',
-        '৳1,000 level-up gift',
-        'Birthday bonus ৳1,000',
-        'Daily withdrawal limit ৳1,00,000',
-        'Fast withdrawal priority',
-      ],
-      perksBn: [
-        'সিলভারের সব সুবিধা',
-        'সাপ্তাহিক ০.৭% ক্যাশব্যাক',
-        '৳১,০০০ লেভেল-আপ গিফট',
-        'জন্মদিন বোনাস ৳১,০০০',
-        'দৈনিক উইথড্র লিমিট ৳১,০০,০০০',
-        'ফাস্ট উইথড্র প্রায়োরিটি',
-      ],
-    },
-    {
-      id: 'platinum', name: 'Platinum', nameBn: 'প্ল্যাটিনাম', icon: '💎',
-      minTurnover: 1000000, keepTurnover: 500000,
-      cashbackPct: 0.9, dailyWithdrawLimit: 200000, levelUpGift: 5000, birthdayBonus: 2000,
-      withdrawalPriority: 'Faster', withdrawalPriorityBn: 'ফাস্টার', personalManager: true,
-      color: '#a5b4fc', color2: '#3730a3', gradient: ['#c7d2fe', '#4338ca'],
-      perks: [
-        'Everything in Gold',
-        '0.9% weekly cashback',
-        '৳5,000 level-up gift',
-        'Birthday bonus ৳2,000',
-        'Daily withdrawal limit ৳2,00,000',
-        'Faster withdrawal priority',
-        'Dedicated personal manager',
-      ],
-      perksBn: [
-        'গোল্ডের সব সুবিধা',
-        'সাপ্তাহিক ০.৯% ক্যাশব্যাক',
-        '৳৫,০০০ লেভেল-আপ গিফট',
-        'জন্মদিন বোনাস ৳২,০০০',
-        'দৈনিক উইথড্র লিমিট ৳২,০০,০০০',
-        'ফাস্টার উইথড্র প্রায়োরিটি',
-        'ডেডিকেটেড পার্সোনাল ম্যানেজার',
-      ],
-    },
-    {
-      id: 'diamond', name: 'Diamond', nameBn: 'ডায়মন্ড', icon: '💠',
-      minTurnover: 3000000, keepTurnover: 1500000,
-      cashbackPct: 1.2, dailyWithdrawLimit: 500000, levelUpGift: 15000, birthdayBonus: 5000,
-      withdrawalPriority: 'Fastest', withdrawalPriorityBn: 'ফাস্টেস্ট', personalManager: true,
-      color: '#67e8f9', color2: '#0e7490', gradient: ['#a5f3fc', '#0891b2'],
-      perks: [
-        'Everything in Platinum',
-        '1.2% weekly cashback',
-        '৳15,000 level-up gift',
-        'Birthday bonus ৳5,000',
-        'Daily withdrawal limit ৳5,00,000',
-        'Fastest withdrawal priority',
-        'Dedicated personal manager',
-        'Exclusive VIP events & gifts',
-      ],
-      perksBn: [
-        'প্ল্যাটিনামের সব সুবিধা',
-        'সাপ্তাহিক ১.২% ক্যাশব্যাক',
-        '৳১৫,০০০ লেভেল-আপ গিফট',
-        'জন্মদিন বোনাস ৳৫,০০০',
-        'দৈনিক উইথড্র লিমিট ৳৫,০০,০০০',
-        'ফাস্টেস্ট উইথড্র প্রায়োরিটি',
-        'ডেডিকেটেড পার্সোনাল ম্যানেজার',
-        'এক্সক্লুসিভ ভিআইপি ইভেন্ট ও গিফট',
-      ],
-    },
-  ];
+  return LEVEL_SEED.map(buildLevel);
 }
 
 export function defaultVipTasks() {
@@ -155,12 +128,13 @@ export function defaultVipTasks() {
     { id: 'vt_weekly_turnover_25000', title: 'Weekly turnover ৳25,000', titleBn: 'সাপ্তাহিক টার্নওভার ৳২৫,০০০', type: 'weekly', metric: 'turnover', provider: '', target: 25000, reward: 200, icon: '🏆', enabled: true },
     { id: 'vt_weekly_deposit_3000', title: 'Deposit ৳3,000 this week', titleBn: 'এই সপ্তাহে ৳৩,০০০ ডিপোজিট', type: 'weekly', metric: 'deposit', provider: '', target: 3000, reward: 50, icon: '💰', enabled: true },
     { id: 'vt_weekly_bets_50', title: 'Play 50 rounds this week', titleBn: 'এই সপ্তাহে ৫০ রাউন্ড খেলুন', type: 'weekly', metric: 'bets', provider: '', target: 50, reward: 40, icon: '🎲', enabled: true },
-    { id: 'vt_level_silver', title: 'Reach Silver — ৳50,000 monthly turnover', titleBn: 'সিলভার লেভেল — ৳৫০,০০০ মাসিক টার্নওভার', type: 'level', metric: 'turnover', provider: '', target: 50000, reward: 100, icon: '👑', enabled: true },
+    { id: 'vt_level_silver', title: 'Reach V3 — ৳5,000 monthly turnover', titleBn: 'V3 লেভেল — ৳৫,০০০ মাসিক টার্নওভার', type: 'level', metric: 'turnover', provider: '', target: 5000, reward: 100, icon: '👑', enabled: true },
   ];
 }
 
 export function defaultVipConfig() {
   return {
+    version: VIP_SCHEMA_VERSION,
     levels: defaultVipLevels(),
     tasks: defaultVipTasks(),
     pointsRate: VIP_POINTS_RATE,
@@ -169,6 +143,8 @@ export function defaultVipConfig() {
 }
 
 /* ------------------------------ normalisation ------------------------------ */
+
+const NUMERIC_LEVEL_FIELDS = ['reqDeposit', 'reqBet', 'keepTurnover', 'levelUpBonus', 'weeklyBonus', 'monthlyBonus', 'cashbackPct', 'dailyWithdrawLimit', 'birthdayBonus'];
 
 function normalizeTaskInPlace(t) {
   let changed = false;
@@ -184,6 +160,22 @@ function normalizeTaskInPlace(t) {
   return changed;
 }
 
+function normalizeLevelInPlace(l, def) {
+  let changed = false;
+  if (!l || typeof l !== 'object' || Array.isArray(l)) return true;
+  for (const [k, v] of Object.entries(def)) {
+    if (l[k] === undefined || l[k] === null) { l[k] = Array.isArray(v) ? [...v] : v; changed = true; }
+  }
+  for (const key of NUMERIC_LEVEL_FIELDS) {
+    const v = Number(l[key]);
+    if (!Number.isFinite(v) || v < 0) { l[key] = num(def[key]); changed = true; }
+    else if (v !== l[key]) { l[key] = v; changed = true; }
+  }
+  if (String(l.code).toUpperCase() !== def.code) { l.code = def.code; changed = true; }
+  if (String(l.id).toLowerCase() !== def.id) { l.id = def.id; changed = true; }
+  return changed;
+}
+
 /** Ensure s.vip / s.vipClaims / s.vipProgress exist (called from store.normalize + seed). */
 export function ensureVip(s) {
   let changed = false;
@@ -193,21 +185,26 @@ export function ensureVip(s) {
     changed = true;
   } else {
     const cur = s.vip;
-    if (!Array.isArray(cur.levels)) {
-      cur.levels = def.levels;
+    const hasNewSchema = Array.isArray(cur.levels) && cur.levels.length === 10
+      && def.levels.every((dl) => cur.levels.some((l) => l && (String(l.code || '').toUpperCase() === dl.code || String(l.id || '').toLowerCase() === dl.id) && l.reqDeposit !== undefined && l.reqBet !== undefined));
+    if (!hasNewSchema) {
+      // Migrate the legacy Bronze..Diamond 5-level ladder (or anything incomplete) to V1..V10.
+      cur.levels = def.levels.map((l) => ({ ...l, gradient: [...l.gradient], perks: [...l.perks], perksBn: [...l.perksBn] }));
+      cur.version = VIP_SCHEMA_VERSION;
       changed = true;
     } else {
-      const byId = new Map(cur.levels.filter((l) => l && l.id).map((l) => [l.id, l]));
+      const byCode = new Map(cur.levels.filter((l) => l && l.code).map((l) => [String(l.code).toUpperCase(), l]));
+      const byId = new Map(cur.levels.filter((l) => l && l.id).map((l) => [String(l.id).toLowerCase(), l]));
       const out = [];
       for (const dl of def.levels) {
-        const found = byId.get(dl.id);
-        if (!found) { out.push({ ...dl }); changed = true; continue; }
-        for (const [k, v] of Object.entries(dl)) {
-          if (found[k] === undefined) { found[k] = Array.isArray(v) ? [...v] : v; changed = true; }
-        }
+        const found = byCode.get(dl.code) || byId.get(dl.id);
+        if (!found) { out.push({ ...dl, gradient: [...dl.gradient], perks: [...dl.perks], perksBn: [...dl.perksBn] }); changed = true; continue; }
+        if (normalizeLevelInPlace(found, dl)) changed = true;
         out.push(found);
       }
+      if (cur.levels.length !== out.length) changed = true;
       cur.levels = out;
+      if (cur.version !== VIP_SCHEMA_VERSION) { cur.version = VIP_SCHEMA_VERSION; changed = true; }
     }
     if (!Array.isArray(cur.tasks)) {
       cur.tasks = def.tasks;
@@ -247,24 +244,55 @@ export function dhakaWeekKey(ts) {
   const monday = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - sinceMonday));
   return monday.toISOString().slice(0, 10);
 }
+function nextWeekResetIso(nowMs) {
+  const weekKey = dhakaWeekKey(nowMs);
+  const [y, m, d] = weekKey.split('-').map(Number);
+  const mondayMs = Date.UTC(y, m - 1, d) - DH_OFFSET_MS;
+  return new Date(mondayMs + 7 * 86400000).toISOString();
+}
+function nextMonthResetIso(nowMs) {
+  const [y, m] = dhakaMonthKey(nowMs).split('-').map(Number);
+  const nextMonthMs = Date.UTC(y, m, 1) - DH_OFFSET_MS;
+  return new Date(nextMonthMs).toISOString();
+}
 
 /* ------------------------------ player computation ------------------------------ */
 
 function sortedLevels(cfg) {
-  return [...(cfg.levels || [])].sort((a, b) => num(a.minTurnover) - num(b.minTurnover));
+  const order = new Map(LEVEL_SEED.map((row, i) => [row[0], i]));
+  return [...(cfg.levels || [])].sort((a, b) => {
+    const ai = order.has(String(a.code || '').toUpperCase()) ? order.get(String(a.code || '').toUpperCase()) : 99;
+    const bi = order.has(String(b.code || '').toUpperCase()) ? order.get(String(b.code || '').toUpperCase()) : 99;
+    if (ai !== bi) return ai - bi;
+    return num(a.reqDeposit) - num(b.reqDeposit);
+  });
 }
 
 export function publicLevel(l) {
   return {
-    id: l.id, name: l.name, nameBn: l.nameBn, icon: l.icon,
-    minTurnover: num(l.minTurnover), keepTurnover: num(l.keepTurnover),
-    cashbackPct: num(l.cashbackPct), dailyWithdrawLimit: num(l.dailyWithdrawLimit),
-    levelUpGift: num(l.levelUpGift), birthdayBonus: num(l.birthdayBonus),
+    id: l.id,
+    code: l.code,
+    name: l.name,
+    nameBn: l.nameBn || '',
+    icon: l.icon || '👑',
+    tier: l.tier || 'silver',
+    tierName: l.tierName || 'Silver',
+    tierNameBn: l.tierNameBn || '',
+    reqDeposit: num(l.reqDeposit),
+    reqBet: num(l.reqBet),
+    keepTurnover: num(l.keepTurnover),
+    levelUpBonus: num(l.levelUpBonus),
+    weeklyBonus: num(l.weeklyBonus),
+    monthlyBonus: num(l.monthlyBonus),
+    cashbackPct: num(l.cashbackPct),
+    dailyWithdrawLimit: num(l.dailyWithdrawLimit),
+    birthdayBonus: num(l.birthdayBonus),
     withdrawalPriority: l.withdrawalPriority || 'Standard',
     withdrawalPriorityBn: l.withdrawalPriorityBn || '',
     personalManager: Boolean(l.personalManager),
-    color: l.color || '#ffc94a', color2: l.color2 || '#8a5a08',
-    gradient: Array.isArray(l.gradient) ? l.gradient : [l.color || '#ffc94a', l.color2 || '#8a5a08'],
+    color: l.color || '#f3b25c',
+    color2: l.color2 || '#8a4b0f',
+    gradient: Array.isArray(l.gradient) ? l.gradient : [l.color || '#f3b25c', l.color2 || '#8a4b0f'],
     perks: Array.isArray(l.perks) ? l.perks : [],
     perksBn: Array.isArray(l.perksBn) ? l.perksBn : [],
   };
@@ -301,12 +329,28 @@ export function collectPlayerWagers(s, playerId) {
   return rows;
 }
 
+/** Completed deposit rows for a player (lifetime cumulative deposit total). */
+export function collectPlayerDeposits(s, playerId) {
+  const rows = [];
+  for (const t of s.transactions || []) {
+    if (!t || t.playerId !== playerId || t.type !== 'deposit' || t.status !== 'completed') continue;
+    rows.push({ amount: num(t.amount), ts: Date.parse(t.createdAt) });
+  }
+  return rows;
+}
+
+function playerClaimsOf(s, playerId) {
+  return (s.vipClaims || []).filter((c) => c && c.playerId === playerId);
+}
+
 export function computeVipStatus(s, player, nowMs = Date.now()) {
   const cfg = s.vip || defaultVipConfig();
   const levels = sortedLevels(cfg);
   const monthKey = dhakaMonthKey(nowMs);
+  const weekKey = dhakaWeekKey(nowMs);
   const pointsRate = Number(cfg.pointsRate) > 0 ? Number(cfg.pointsRate) : VIP_POINTS_RATE;
   const wagers = collectPlayerWagers(s, player.id);
+  const deposits = collectPlayerDeposits(s, player.id);
 
   let monthlyTurnover = 0;
   let totalTurnover = 0;
@@ -318,87 +362,187 @@ export function computeVipStatus(s, player, nowMs = Date.now()) {
   }
   totalTurnover = round2(totalTurnover);
   monthlyTurnover = round2(monthlyTurnover);
-
-  const totalPoints = Math.floor(totalTurnover / pointsRate);
-  const monthlyPoints = Math.floor(monthlyTurnover / pointsRate);
+  const depositTotal = round2(deposits.reduce((a, d) => a + d.amount, 0));
+  const betTotal = totalTurnover;
 
   let levelIndex = 0;
   for (let i = 0; i < levels.length; i += 1) {
-    if (monthlyTurnover >= num(levels[i].minTurnover)) levelIndex = i;
+    const l = levels[i];
+    if (depositTotal >= num(l.reqDeposit) && betTotal >= num(l.reqBet)) levelIndex = i;
   }
   const level = levels[levelIndex] || levels[0];
-  const nextLevel = levels[levelIndex + 1] || null;
+  const nextRaw = levels[levelIndex + 1] || null;
 
-  const progress = nextLevel
+  const nextLevel = nextRaw
     ? (() => {
-      const target = num(nextLevel.minTurnover);
-      const remaining = Math.max(0, round2(target - monthlyTurnover));
+      const reqDeposit = num(nextRaw.reqDeposit);
+      const reqBet = num(nextRaw.reqBet);
+      const remainingDeposit = Math.max(0, round2(reqDeposit - depositTotal));
+      const remainingBet = Math.max(0, round2(reqBet - betTotal));
+      const depositPct = reqDeposit > 0 ? clampPct((depositTotal / reqDeposit) * 100) : 100;
+      const betPct = reqBet > 0 ? clampPct((betTotal / reqBet) * 100) : 100;
       return {
-        current: monthlyTurnover,
-        target,
-        remaining,
-        pct: Math.max(0, Math.min(100, Math.round((monthlyTurnover / Math.max(1, target)) * 1000) / 10)),
-        nextLevelId: nextLevel.id,
-        nextLevelName: nextLevel.name,
-        nextLevelNameBn: nextLevel.nameBn,
-        pointsRemaining: Math.ceil(remaining / pointsRate),
+        id: nextRaw.id,
+        code: nextRaw.code,
+        name: nextRaw.name,
+        nameBn: nextRaw.nameBn || '',
+        tier: nextRaw.tier || 'silver',
+        color: nextRaw.color || '#f3b25c',
+        color2: nextRaw.color2 || '#8a4b0f',
+        reqDeposit,
+        reqBet,
+        levelUpBonus: num(nextRaw.levelUpBonus),
+        weeklyBonus: num(nextRaw.weeklyBonus),
+        monthlyBonus: num(nextRaw.monthlyBonus),
+        remainingDeposit,
+        remainingBet,
+        depositPct,
+        betPct,
+        pct: Math.min(depositPct, betPct),
       };
     })()
+    : null;
+
+  const totalPoints = Math.floor(betTotal / pointsRate);
+  const monthlyPoints = Math.floor(monthlyTurnover / pointsRate);
+
+  const playerClaims = playerClaimsOf(s, player.id);
+  const claimedLevelIds = new Set(
+    playerClaims
+      .filter((c) => (c.kind === 'level_up' || c.kind === 'level_gift') && c.levelId)
+      .map((c) => c.levelId),
+  );
+  const claimableBonuses = [];
+  for (let i = 0; i <= levelIndex && i < levels.length; i += 1) {
+    const l = levels[i];
+    const amount = round2(num(l.levelUpBonus));
+    if (amount > 0 && !claimedLevelIds.has(l.id)) {
+      claimableBonuses.push({
+        levelId: l.id,
+        code: l.code,
+        name: l.name,
+        nameBn: l.nameBn || '',
+        amount,
+        kind: 'level_up',
+        periodKey: 'L:' + l.id,
+      });
+    }
+  }
+  const claimableTotal = round2(claimableBonuses.reduce((a, b) => a + b.amount, 0));
+  const giftClaim = playerClaims.find((c) => (c.kind === 'level_up' || c.kind === 'level_gift') && c.levelId === level.id);
+  const levelGift = {
+    levelId: level.id,
+    levelCode: level.code,
+    levelName: level.name,
+    levelNameBn: level.nameBn || '',
+    amount: claimableTotal,
+    eligible: claimableBonuses.length > 0,
+    claimed: claimableBonuses.length === 0 && Boolean(giftClaim),
+    claimedAt: giftClaim?.claimedAt || null,
+    claimable: claimableBonuses.length > 0,
+  };
+
+  const weeklyPeriodKey = 'W:' + weekKey;
+  const weeklyClaim = playerClaims.find((c) => c.kind === 'weekly' && c.periodKey === weeklyPeriodKey);
+  const weeklyAmount = round2(num(level.weeklyBonus));
+  const weekly = {
+    levelId: level.id,
+    levelCode: level.code,
+    levelName: level.name,
+    levelNameBn: level.nameBn || '',
+    amount: weeklyAmount,
+    pct: round2(num(level.cashbackPct)),
+    periodKey: weeklyPeriodKey,
+    weekKey,
+    eligible: weeklyAmount > 0,
+    claimed: Boolean(weeklyClaim),
+    claimedAt: weeklyClaim?.claimedAt || null,
+    claimable: weeklyAmount > 0 && !weeklyClaim,
+    nextReset: nextWeekResetIso(nowMs),
+  };
+
+  const monthlyPeriodKey = 'M:' + monthKey;
+  const monthlyClaim = playerClaims.find((c) => c.kind === 'monthly' && c.periodKey === monthlyPeriodKey);
+  const monthlyAmount = round2(num(level.monthlyBonus));
+  const monthly = {
+    levelId: level.id,
+    levelCode: level.code,
+    levelName: level.name,
+    levelNameBn: level.nameBn || '',
+    amount: monthlyAmount,
+    pct: round2(num(level.cashbackPct)),
+    periodKey: monthlyPeriodKey,
+    monthKey,
+    eligible: monthlyAmount > 0,
+    claimed: Boolean(monthlyClaim),
+    claimedAt: monthlyClaim?.claimedAt || null,
+    claimable: monthlyAmount > 0 && !monthlyClaim,
+    nextReset: nextMonthResetIso(nowMs),
+  };
+
+  const progress = nextLevel
+    ? {
+      current: betTotal,
+      target: nextLevel.reqBet,
+      remaining: nextLevel.remainingBet,
+      pct: nextLevel.betPct,
+      nextLevelId: nextLevel.id,
+      nextLevelCode: nextLevel.code,
+      nextLevelName: nextLevel.name,
+      nextLevelNameBn: nextLevel.nameBn,
+      pointsRemaining: Math.ceil(nextLevel.remainingBet / pointsRate),
+    }
     : {
-      current: monthlyTurnover,
-      target: monthlyTurnover,
+      current: betTotal,
+      target: betTotal,
       remaining: 0,
       pct: 100,
       nextLevelId: null,
+      nextLevelCode: null,
       nextLevelName: null,
       nextLevelNameBn: null,
       pointsRemaining: 0,
     };
 
-  const keepRequired = num(level.keepTurnover);
-  const keep = {
-    required: keepRequired,
-    current: monthlyTurnover,
-    ok: monthlyTurnover >= keepRequired,
-    shortfall: Math.max(0, round2(keepRequired - monthlyTurnover)),
-  };
+  const sortedClaims = playerClaims
+    .slice()
+    .sort((a, b) => String(b.claimedAt || '').localeCompare(String(a.claimedAt || '')))
+    .slice(0, 100);
 
-  const playerClaims = (s.vipClaims || []).filter((c) => c && c.playerId === player.id);
-  const giftClaim = playerClaims.find((c) => c.kind === 'level_gift' && c.levelId === level.id);
-  const giftAmount = round2(num(level.levelUpGift));
-  const levelGift = {
-    levelId: level.id,
-    levelName: level.name,
-    levelNameBn: level.nameBn,
-    amount: giftAmount,
-    eligible: giftAmount > 0,
-    claimed: Boolean(giftClaim),
-    claimedAt: giftClaim?.claimedAt || null,
-    claimable: giftAmount > 0 && !giftClaim,
-  };
-
-  return {
+  const publicCurrent = publicLevel(level);
+  const legacyStatus = {
     player: { id: player.id, name: player.name, username: player.username, balance: round2(player.balance) },
     levelId: level.id,
+    levelCode: level.code,
     levelName: level.name,
-    levelNameBn: level.nameBn,
+    levelNameBn: level.nameBn || '',
     levelIndex,
-    level: publicLevel(level),
-    nextLevel: nextLevel ? publicLevel(nextLevel) : null,
+    level: publicCurrent,
+    nextLevel: nextRaw ? publicLevel(nextRaw) : null,
+    nextLevelInfo: nextLevel,
     points: totalPoints,
     monthlyPoints,
     pointsRate,
     monthlyTurnover,
-    totalTurnover,
+    totalTurnover: betTotal,
+    depositTotal,
+    betTotal,
     totalBets,
     progress,
-    keep,
+    keep: { required: 0, current: monthlyTurnover, ok: true, shortfall: 0 },
     levelGift,
+    claimableBonuses,
+    claimableTotal,
+    weekly,
+    monthly,
     monthKey,
-    claims: playerClaims
-      .slice()
-      .sort((a, b) => String(b.claimedAt || '').localeCompare(String(a.claimedAt || '')))
-      .slice(0, 50),
+    weekKey,
+    claims: sortedClaims,
+  };
+
+  return {
+    ...legacyStatus,
+    playerSummary: legacyStatus.player,
   };
 }
 
@@ -438,10 +582,8 @@ function taskProgress(task, wagers, deposits, period) {
 export function computeVipTasks(s, player, nowMs = Date.now()) {
   const cfg = s.vip || defaultVipConfig();
   const wagers = collectPlayerWagers(s, player.id);
-  const deposits = (s.transactions || [])
-    .filter((t) => t && t.playerId === player.id && t.type === 'deposit' && t.status === 'completed')
-    .map((t) => ({ amount: num(t.amount), ts: Date.parse(t.createdAt) }));
-  const playerClaims = (s.vipClaims || []).filter((c) => c && c.playerId === player.id);
+  const deposits = collectPlayerDeposits(s, player.id);
+  const playerClaims = playerClaimsOf(s, player.id);
 
   return (cfg.tasks || []).filter((t) => t && t.enabled).map((t) => {
     const period = periodForTask(t, nowMs);
@@ -460,7 +602,7 @@ export function computeVipTasks(s, player, nowMs = Date.now()) {
       periodLabel: period.label,
       periodLabelEn: period.labelEn,
       progress,
-      pct: Math.max(0, Math.min(100, Math.round((progress / target) * 1000) / 10)),
+      pct: clampPct((progress / target) * 100),
       completed,
       claimed: Boolean(claimedRecord),
       claimedAt: claimedRecord?.claimedAt || null,
@@ -470,16 +612,46 @@ export function computeVipTasks(s, player, nowMs = Date.now()) {
 }
 
 export function vipPayload(s, player, nowMs = Date.now()) {
+  const cfg = s.vip || defaultVipConfig();
   const status = computeVipStatus(s, player, nowMs);
   const tasks = computeVipTasks(s, player, nowMs);
-  const cfg = s.vip;
+  const levels = sortedLevels(cfg).map(publicLevel);
+  const playerData = {
+    id: player.id,
+    name: player.name,
+    username: player.username,
+    balance: round2(player.balance),
+    levelId: status.levelId,
+    levelCode: status.levelCode,
+    levelIndex: status.levelIndex,
+    levelName: status.levelName,
+    levelNameBn: status.levelNameBn,
+    level: status.level,
+    depositTotal: status.depositTotal,
+    betTotal: status.betTotal,
+    totalTurnover: status.totalTurnover,
+    monthlyTurnover: status.monthlyTurnover,
+    totalBets: status.totalBets,
+    points: status.points,
+    monthlyPoints: status.monthlyPoints,
+    pointsRate: status.pointsRate,
+    nextLevel: status.nextLevelInfo,
+    claimableBonuses: status.claimableBonuses,
+    claimableTotal: status.claimableTotal,
+    weekly: status.weekly,
+    monthly: status.monthly,
+    tasks,
+    claims: status.claims,
+  };
   return {
-    levels: sortedLevels(cfg).map(publicLevel),
+    levels,
+    player: playerData,
     tasks,
     status,
     claims: status.claims,
     pointsRate: status.pointsRate,
     monthKey: status.monthKey,
+    weekKey: status.weekKey,
     updatedAt: cfg.updatedAt || null,
     serverTime: new Date(nowMs).toISOString(),
   };
@@ -492,9 +664,12 @@ function markProgress(s, playerId, patch) {
   const rec = s.vipProgress[playerId] && typeof s.vipProgress[playerId] === 'object' ? s.vipProgress[playerId] : {};
   rec.tasks ||= {};
   rec.gifts ||= {};
+  const at = patch.at || new Date().toISOString();
   if (patch.taskId && patch.periodKey) rec.tasks[patch.taskId] = patch.periodKey;
-  if (patch.giftLevelId) rec.gifts[patch.giftLevelId] = patch.at || new Date().toISOString();
-  rec.updatedAt = patch.at || new Date().toISOString();
+  if (patch.giftLevelId) rec.gifts[patch.giftLevelId] = at;
+  if (patch.weeklyPeriodKey) rec.weekly = patch.weeklyPeriodKey;
+  if (patch.monthlyPeriodKey) rec.monthly = patch.monthlyPeriodKey;
+  rec.updatedAt = at;
   s.vipProgress[playerId] = rec;
 }
 
@@ -503,34 +678,53 @@ function markProgress(s, playerId, patch) {
 function validateLevelsUpdate(currentLevels, body) {
   const input = Array.isArray(body) ? body : Array.isArray(body?.levels) ? body.levels : null;
   if (!input || !input.length) return { error: 'levels_required', message: 'levels[] is required' };
-  const order = ['bronze', 'silver', 'gold', 'platinum', 'diamond'];
-  const byId = new Map(currentLevels.map((l) => [l.id, { ...l }]));
+  const def = defaultVipLevels();
+  const byId = new Map();
+  const byCode = new Map();
+  for (const l of currentLevels) {
+    if (!l) continue;
+    const copy = { ...l };
+    if (copy.id) byId.set(String(copy.id).toLowerCase(), copy);
+    if (copy.code) byCode.set(String(copy.code).toUpperCase(), copy);
+  }
+  // Make sure every default level is present even if current config was incomplete.
+  for (const dl of def) {
+    if (!byId.has(dl.id) && !byCode.has(dl.code)) {
+      const copy = { ...dl, gradient: [...dl.gradient], perks: [...dl.perks], perksBn: [...dl.perksBn] };
+      byId.set(dl.id, copy);
+      byCode.set(dl.code, copy);
+    }
+  }
+  const numericLimits = {
+    reqDeposit: 1e12, reqBet: 1e12, keepTurnover: 1e12,
+    levelUpBonus: 1e9, weeklyBonus: 1e9, monthlyBonus: 1e9,
+    cashbackPct: 100, dailyWithdrawLimit: 1e9, birthdayBonus: 1e9,
+  };
   for (const raw of input) {
     if (!raw || typeof raw !== 'object') return { error: 'invalid_level', message: 'Each level must be an object' };
-    const cur = byId.get(raw.id);
-    if (!cur) return { error: 'unknown_level', message: `Unknown level: ${String(raw.id || '').slice(0, 30)}` };
-    for (const key of ['minTurnover', 'keepTurnover', 'cashbackPct', 'dailyWithdrawLimit', 'levelUpGift', 'birthdayBonus']) {
+    const keyId = raw.id !== undefined ? String(raw.id).toLowerCase() : '';
+    const keyCode = raw.code !== undefined ? String(raw.code).toUpperCase() : '';
+    const cur = (keyId && byId.get(keyId)) || (keyCode && byCode.get(keyCode)) || null;
+    if (!cur) return { error: 'unknown_level', message: `Unknown level: ${String(raw.id || raw.code || '').slice(0, 30)}` };
+    for (const [key, max] of Object.entries(numericLimits)) {
       if (raw[key] === undefined) continue;
       const v = Number(raw[key]);
       if (!Number.isFinite(v) || v < 0) return { error: 'invalid_' + key, message: `${key} must be a number ≥ 0` };
-      if (key === 'cashbackPct' && v > 100) return { error: 'invalid_cashbackPct', message: 'cashbackPct must be between 0 and 100' };
-      if (key === 'minTurnover' && v > 1e12) return { error: 'invalid_minTurnover', message: 'minTurnover is too large' };
-      if (key === 'dailyWithdrawLimit' && v > 1e9) return { error: 'invalid_dailyWithdrawLimit', message: 'dailyWithdrawLimit is too large' };
-      if (key === 'levelUpGift' && v > 1e9) return { error: 'invalid_levelUpGift', message: 'levelUpGift is too large' };
-      if (key === 'birthdayBonus' && v > 1e9) return { error: 'invalid_birthdayBonus', message: 'birthdayBonus is too large' };
+      if (v > max) return { error: 'invalid_' + key, message: `${key} must be ≤ ${max}` };
       cur[key] = round2(v);
     }
   }
-  const next = order.map((id) => byId.get(id)).filter(Boolean);
-  if (num(next[0]?.minTurnover) !== 0) return { error: 'invalid_bronze', message: 'Bronze minTurnover must stay 0 (registration level)' };
-  for (let i = 1; i < next.length; i += 1) {
-    if (num(next[i].minTurnover) <= num(next[i - 1].minTurnover)) {
-      return { error: 'invalid_threshold_order', message: `${next[i].name} minTurnover must be greater than ${next[i - 1].name}` };
-    }
+  const next = def.map((dl) => byId.get(dl.id) || byCode.get(dl.code)).filter(Boolean);
+  if (next.length !== def.length) return { error: 'levels_incomplete', message: 'All 10 VIP levels V1..V10 are required' };
+  if (num(next[0].reqDeposit) !== 0 || num(next[0].reqBet) !== 0) {
+    return { error: 'invalid_v1', message: 'V1 reqDeposit and reqBet must stay 0 (starting level)' };
   }
-  for (const l of next) {
-    if (num(l.keepTurnover) > num(l.minTurnover)) {
-      return { error: 'invalid_keepTurnover', message: `${l.name} keepTurnover cannot exceed minTurnover` };
+  for (let i = 1; i < next.length; i += 1) {
+    const prev = next[i - 1];
+    const cur = next[i];
+    if (num(cur.reqDeposit) < num(prev.reqDeposit) || num(cur.reqBet) < num(prev.reqBet)
+      || (num(cur.reqDeposit) === num(prev.reqDeposit) && num(cur.reqBet) === num(prev.reqBet))) {
+      return { error: 'invalid_threshold_order', message: `${cur.code} thresholds must be greater than or equal to ${prev.code} and at least one must increase` };
     }
   }
   return { levels: next };
@@ -644,44 +838,147 @@ export function registerVip(app, { requirePlayer, requireAdmin, store, addAudit,
     res.json({ ok: true, data: { claim, transaction: txn, balance: round2(req.player.balance), vip: payload } });
   });
 
-  app.post('/api/vip/level-gift/claim', requirePlayer, (req, res) => {
+  function handleLevelUpClaim(req, res) {
     const s = store.getState();
     ensureVip(s);
     const status = computeVipStatus(s, req.player);
-    const gift = status.levelGift;
-    if (!gift.eligible) {
-      return res.status(400).json({ ok: false, error: 'no_level_gift', message: 'এই লেভেলে লেভেল-আপ গিফট নেই / No level-up gift for this level' });
+    const bonuses = status.claimableBonuses || [];
+    if (!bonuses.length) {
+      const levels = sortedLevels(s.vip);
+      const reachedWithBonus = levels.slice(0, status.levelIndex + 1).filter((l) => num(l.levelUpBonus) > 0);
+      if (reachedWithBonus.length) {
+        return res.status(409).json({ ok: false, error: 'already_claimed', message: 'সব লেভেল-আপ বোনাস ইতিমধ্যে ক্লেইম করা হয়েছে / All reached level-up bonuses already claimed' });
+      }
+      return res.status(400).json({ ok: false, error: 'no_level_gift', message: 'এখনো কোনো লেভেল-আপ বোনাস নেই / No level-up bonus available yet' });
     }
-    if (gift.claimed) {
-      return res.status(409).json({ ok: false, error: 'already_claimed', message: 'এই লেভেলের গিফট ইতিমধ্যে ক্লেইম করা হয়েছে / Level gift already claimed' });
+    const amount = round2(bonuses.reduce((a, b) => a + b.amount, 0));
+    const at = nowIso();
+    const claims = bonuses.map((b) => ({
+      id: store.nextId('VC'),
+      playerId: req.player.id,
+      kind: 'level_up',
+      levelId: b.levelId,
+      levelCode: b.code,
+      levelName: b.name,
+      levelNameBn: b.nameBn || '',
+      amount: b.amount,
+      periodKey: b.periodKey,
+      claimedAt: at,
+      demo: Boolean(DEMO_MODE),
+    }));
+    for (let i = claims.length - 1; i >= 0; i -= 1) s.vipClaims.unshift(claims[i]);
+    for (const b of bonuses) markProgress(s, req.player.id, { giftLevelId: b.levelId, at });
+    const txn = {
+      id: store.nextId('TX'), playerId: req.player.id, type: 'vip_gift', amount, status: 'completed',
+      method: 'VIP Level-Up Bonus', ref: 'VIPL-' + crypto.randomBytes(3).toString('hex').toUpperCase(),
+      note: `VIP level-up bonus: ${bonuses.map((b) => b.code).join(', ')}`, createdAt: at, processedAt: at, processedBy: 'system', demo: Boolean(DEMO_MODE),
+    };
+    s.transactions.unshift(txn);
+    req.player.balance = round2(req.player.balance + amount);
+    const summary = claims.length === 1 ? claims[0] : {
+      id: claims[0].id,
+      playerId: req.player.id,
+      kind: 'level_up',
+      levelId: bonuses[bonuses.length - 1].levelId,
+      levelCode: bonuses[bonuses.length - 1].code,
+      levelName: bonuses[bonuses.length - 1].name,
+      amount,
+      levelIds: bonuses.map((b) => b.levelId),
+      levelCodes: bonuses.map((b) => b.code),
+      periodKey: bonuses[bonuses.length - 1].periodKey,
+      claimedAt: at,
+      demo: Boolean(DEMO_MODE),
+    };
+    addAudit('player:' + req.player.username, 'vip_level_up_claim', `${claims.map((c) => c.id).join(',')} levels=${bonuses.map((b) => b.code).join(',')} +${amount} BDT`);
+    store.save();
+    const payload = vipPayload(s, req.player);
+    payload.demo = Boolean(DEMO_MODE);
+    res.json({ ok: true, data: { claims, claim: summary, amount, transaction: txn, balance: round2(req.player.balance), vip: payload } });
+  }
+
+  app.post('/api/vip/level-gift/claim', requirePlayer, handleLevelUpClaim);
+  app.post('/api/vip/levelup/claim', requirePlayer, handleLevelUpClaim);
+
+  app.post('/api/vip/weekly/claim', requirePlayer, (req, res) => {
+    const s = store.getState();
+    ensureVip(s);
+    const status = computeVipStatus(s, req.player);
+    const w = status.weekly;
+    if (w.claimed) {
+      return res.status(409).json({ ok: false, error: 'already_claimed', message: 'এই সপ্তাহের সাপ্তাহিক বোনাস ইতিমধ্যে ক্লেইম করা হয়েছে / Weekly bonus already claimed this week' });
     }
-    const amount = round2(gift.amount);
+    if (!w.eligible) {
+      return res.status(400).json({ ok: false, error: 'not_eligible', message: 'এই লেভেলে সাপ্তাহিক বোনাস নেই / No weekly bonus for this level' });
+    }
+    const amount = round2(w.amount);
     const at = nowIso();
     const claim = {
       id: store.nextId('VC'),
       playerId: req.player.id,
-      kind: 'level_gift',
-      levelId: gift.levelId,
-      levelName: status.levelName,
+      kind: 'weekly',
+      levelId: w.levelId,
+      levelCode: w.levelCode,
+      levelName: w.levelName,
       amount,
-      periodKey: 'L:' + gift.levelId,
+      periodKey: w.periodKey,
       claimedAt: at,
       demo: Boolean(DEMO_MODE),
     };
     s.vipClaims.unshift(claim);
-    markProgress(s, req.player.id, { giftLevelId: gift.levelId, at });
+    markProgress(s, req.player.id, { weeklyPeriodKey: w.periodKey, at });
     const txn = {
       id: store.nextId('TX'), playerId: req.player.id, type: 'vip_gift', amount, status: 'completed',
-      method: 'VIP Level Gift', ref: 'VIPG-' + crypto.randomBytes(3).toString('hex').toUpperCase(),
-      note: `${status.levelName} level-up gift`, createdAt: at, processedAt: at, processedBy: 'system', demo: Boolean(DEMO_MODE),
+      method: 'VIP Weekly Bonus', ref: 'VIPW-' + crypto.randomBytes(3).toString('hex').toUpperCase(),
+      note: `VIP weekly bonus ${w.levelCode} (${w.weekKey})`, createdAt: at, processedAt: at, processedBy: 'system', demo: Boolean(DEMO_MODE),
     };
     s.transactions.unshift(txn);
     req.player.balance = round2(req.player.balance + amount);
-    addAudit('player:' + req.player.username, 'vip_level_gift_claim', `${claim.id} level=${gift.levelId} +${amount} BDT`);
+    addAudit('player:' + req.player.username, 'vip_weekly_claim', `${claim.id} level=${w.levelId} period=${w.periodKey} +${amount} BDT`);
     store.save();
     const payload = vipPayload(s, req.player);
     payload.demo = Boolean(DEMO_MODE);
-    res.json({ ok: true, data: { claim, transaction: txn, balance: round2(req.player.balance), vip: payload } });
+    res.json({ ok: true, data: { claim, amount, transaction: txn, balance: round2(req.player.balance), vip: payload } });
+  });
+
+  app.post('/api/vip/monthly/claim', requirePlayer, (req, res) => {
+    const s = store.getState();
+    ensureVip(s);
+    const status = computeVipStatus(s, req.player);
+    const m = status.monthly;
+    if (m.claimed) {
+      return res.status(409).json({ ok: false, error: 'already_claimed', message: 'এই মাসের মাসিক বোনাস ইতিমধ্যে ক্লেইম করা হয়েছে / Monthly bonus already claimed this month' });
+    }
+    if (!m.eligible) {
+      return res.status(400).json({ ok: false, error: 'not_eligible', message: 'এই লেভেলে মাসিক বোনাস নেই / No monthly bonus for this level' });
+    }
+    const amount = round2(m.amount);
+    const at = nowIso();
+    const claim = {
+      id: store.nextId('VC'),
+      playerId: req.player.id,
+      kind: 'monthly',
+      levelId: m.levelId,
+      levelCode: m.levelCode,
+      levelName: m.levelName,
+      amount,
+      periodKey: m.periodKey,
+      claimedAt: at,
+      demo: Boolean(DEMO_MODE),
+    };
+    s.vipClaims.unshift(claim);
+    markProgress(s, req.player.id, { monthlyPeriodKey: m.periodKey, at });
+    const txn = {
+      id: store.nextId('TX'), playerId: req.player.id, type: 'vip_gift', amount, status: 'completed',
+      method: 'VIP Monthly Bonus', ref: 'VIPM-' + crypto.randomBytes(3).toString('hex').toUpperCase(),
+      note: `VIP monthly bonus ${m.levelCode} (${m.monthKey})`, createdAt: at, processedAt: at, processedBy: 'system', demo: Boolean(DEMO_MODE),
+    };
+    s.transactions.unshift(txn);
+    req.player.balance = round2(req.player.balance + amount);
+    addAudit('player:' + req.player.username, 'vip_monthly_claim', `${claim.id} level=${m.levelId} period=${m.periodKey} +${amount} BDT`);
+    store.save();
+    const payload = vipPayload(s, req.player);
+    payload.demo = Boolean(DEMO_MODE);
+    res.json({ ok: true, data: { claim, amount, transaction: txn, balance: round2(req.player.balance), vip: payload } });
   });
 
   /* ---------- admin ---------- */
@@ -693,23 +990,34 @@ export function registerVip(app, { requirePlayer, requireAdmin, store, addAudit,
     const nowMs = Date.now();
     const perLevel = new Map(levels.map((l) => [l.id, 0]));
     let totalMonthlyTurnover = 0;
+    let totalDeposits = 0;
+    let totalBets = 0;
     for (const p of s.players) {
       const st = computeVipStatus(s, p, nowMs);
       perLevel.set(st.levelId, (perLevel.get(st.levelId) || 0) + 1);
       totalMonthlyTurnover += st.monthlyTurnover;
+      totalDeposits += st.depositTotal;
+      totalBets += st.betTotal;
     }
     const claims = s.vipClaims || [];
+    const countKind = (...kinds) => claims.filter((c) => kinds.includes(c.kind)).length;
     const stats = {
       totalPlayers: s.players.length,
-      playersPerLevel: levels.map((l) => ({ id: l.id, name: l.name, nameBn: l.nameBn, color: l.color, count: perLevel.get(l.id) || 0 })),
+      playersPerLevel: levels.map((l) => ({ id: l.id, code: l.code, name: l.name, nameBn: l.nameBn, tier: l.tier, color: l.color, count: perLevel.get(l.id) || 0 })),
       claims: {
         total: claims.length,
         totalAmount: round2(claims.reduce((a, c) => a + num(c.amount), 0)),
-        taskClaims: claims.filter((c) => c.kind === 'task').length,
-        giftClaims: claims.filter((c) => c.kind === 'level_gift').length,
+        taskClaims: countKind('task'),
+        giftClaims: countKind('level_gift', 'level_up'),
+        levelUpClaims: countKind('level_up'),
+        weeklyClaims: countKind('weekly'),
+        monthlyClaims: countKind('monthly'),
       },
       totalMonthlyTurnover: round2(totalMonthlyTurnover),
+      totalDeposits: round2(totalDeposits),
+      totalBets: round2(totalBets),
       monthKey: dhakaMonthKey(nowMs),
+      weekKey: dhakaWeekKey(nowMs),
     };
     res.json({
       ok: true,
@@ -734,7 +1042,7 @@ export function registerVip(app, { requirePlayer, requireAdmin, store, addAudit,
     const after = JSON.stringify(sortedLevels(s.vip).map(publicLevel));
     if (before !== after) {
       const actor = req.adminRole === 'operator' ? 'operator' : 'admin';
-      addAudit(actor, 'vip_levels_update', sortedLevels(s.vip).map((l) => `${l.id}:${l.minTurnover}/${l.keepTurnover}/${l.cashbackPct}%/${l.dailyWithdrawLimit}/${l.levelUpGift}`).join(' | '));
+      addAudit(actor, 'vip_levels_update', sortedLevels(s.vip).map((l) => `${l.code}:${l.reqDeposit}/${l.reqBet}/${l.levelUpBonus}/${l.weeklyBonus}/${l.monthlyBonus}/${l.cashbackPct}%`).join(' | '));
     }
     store.save();
     res.json({ ok: true, data: { levels: sortedLevels(s.vip).map(publicLevel), updatedAt: s.vip.updatedAt } });
@@ -789,7 +1097,8 @@ export function registerVip(app, { requirePlayer, requireAdmin, store, addAudit,
     const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 50, 1), 200);
     const kind = String(req.query.kind || 'all');
     let rows = (s.vipClaims || []).slice();
-    if (kind === 'task' || kind === 'level_gift') rows = rows.filter((c) => c.kind === kind);
+    if (kind === 'level_gift' || kind === 'level_up') rows = rows.filter((c) => c.kind === 'level_up' || c.kind === 'level_gift');
+    else if (CLAIM_KINDS.includes(kind)) rows = rows.filter((c) => c.kind === kind);
     rows.sort((a, b) => String(b.claimedAt || '').localeCompare(String(a.claimedAt || '')));
     const players = new Map(s.players.map((p) => [p.id, p]));
     const claims = rows.slice(0, limit).map((c) => {
