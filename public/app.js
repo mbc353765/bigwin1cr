@@ -45,7 +45,10 @@ const PROVIDER_FALLBACK = [
   { slug: 'pragmatic', name: 'Pragmatic', icon: '🍬', color: '#ec4899', color2: '#4c1d95' },
   { slug: 'bg', name: 'BG', icon: '🎥', color: '#22d3ee', color2: '#164e63' },
 ];
-const providerMeta = (slug) => (state.meta?.providers || PROVIDER_FALLBACK).find((p) => p.slug === slug) || { slug, name: slug.toUpperCase(), nameBn: '', tagline: '', taglineBn: '', icon: '🎮', color: '#7c5cff', color2: '#1e1b4b' };
+const providerMeta = (slug) => {
+  const key = slug === 'pragmatic' ? 'pragmatic-play' : slug;
+  return (state.meta?.providers || PROVIDER_FALLBACK).find((p) => p.slug === key) || { slug, name: slug.toUpperCase(), nameBn: '', tagline: '', taglineBn: '', icon: '🎮', color: '#7c5cff', color2: '#1e1b4b' };
+};
 const TXN_LABEL = {
   deposit: { en: 'Deposit', bn: 'ডিপোজিট', icon: '⬇️' },
   withdrawal: { en: 'Withdrawal', bn: 'উইথড্র', icon: '⬆️' },
