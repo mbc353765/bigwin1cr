@@ -4,6 +4,8 @@
  * used while DEMO_MODE is on or the live Agsoft API has not been verified.
  */
 
+import { defaultVipConfig } from './vip.js';
+
 function mulberry32(seed) {
   let a = seed >>> 0;
   return function rand() {
@@ -384,6 +386,9 @@ export function buildSeed(now = new Date()) {
       tone: 'gold', active: true, createdAt: iso(nowMs), updatedAt: iso(nowMs), createdBy: 'system',
     }],
     sessions: [],
+    vip: defaultVipConfig(),
+    vipClaims: [],
+    vipProgress: {},
     audit: [{ id: 'AU1', at: iso(nowMs), actor: 'system', action: 'seed', detail: 'Demo dataset generated' }],
   };
 }

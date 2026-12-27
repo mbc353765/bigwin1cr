@@ -16,6 +16,7 @@ import * as store from './store.js';
 import { covers } from './covers.js';
 import { CATEGORIES, PROVIDERS, POPULAR_DEFAULT } from './seed.js';
 import { registerWalletCallbacks, callbackUrls } from './wallet-callbacks.js';
+import { registerVip } from './vip.js';
 
 const PORT = envNum('PORT', 3000);
 const PUBLIC_DIR = path.join(APP_ROOT, 'public');
@@ -712,6 +713,9 @@ app.get('/api/meta', (req, res) => res.json({ ok: true, data: publicMeta() }));
 /* ---------------------- Agsoft single-wallet callbacks ---------------------- */
 // Server-to-server endpoints called by Agsoft (no session auth). Registered before static/SPA fallback.
 registerWalletCallbacks(app);
+
+/* ---------------------- VIP levels, tasks & admin management ---------------------- */
+registerVip(app, { requirePlayer, requireAdmin, store, addAudit: store.addAudit, nowIso, DEMO_MODE });
 
 /* ------------------------------- auth ------------------------------- */
 

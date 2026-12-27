@@ -1,6 +1,7 @@
 /* BigWin1CR — player-facing SPA (vanilla JS, hash router) */
 import { renderPayPage } from './pay.js';
 import { bwShell, bwCard, bindCards, renderHomeLobby, initHome, paintBalance, recordRecent, providerLogoCode } from './home.js';
+import { renderVipPage, initVipBadge, refreshVipBadge } from './vip.js';
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 
@@ -50,6 +51,8 @@ const TXN_LABEL = {
   bet: { en: 'Bet', bn: 'বেট', icon: '🎲' },
   win: { en: 'Win', bn: 'উইন', icon: '🏆' },
   bonus: { en: 'Bonus', bn: 'বোনাস', icon: '🎁' },
+  vip_reward: { en: 'VIP Task Reward', bn: 'ভিআইপি টাস্ক রিওয়ার্ড', icon: '👑' },
+  vip_gift: { en: 'VIP Level Gift', bn: 'ভিআইপি লেভেল গিফট', icon: '🎁' },
   adjustment: { en: 'Adjustment', bn: 'অ্যাডজাস্টমেন্ট', icon: '⚖️' },
 };
 
@@ -110,7 +113,7 @@ function parseHash() {
   if (!seg.length) return { name: 'lobby', query };
   if (seg[0] === 'game' && seg[1]) return { name: 'game', id: seg[1] };
   if (seg[0] === 'provider' && seg[1]) return { name: 'provider', slug: seg[1].toLowerCase() };
-  if (['login', 'lobby', 'wallet', 'history', 'profile', 'promotions', 'deposit', 'withdraw', 'records'].includes(seg[0])) return { name: seg[0], query };
+  if (['login', 'lobby', 'wallet', 'history', 'profile', 'promotions', 'deposit', 'withdraw', 'records', 'vip'].includes(seg[0])) return { name: seg[0], query };
   return { name: 'lobby' };
 }
 
@@ -136,12 +139,15 @@ async function boot() {
   }
   window.addEventListener('hashchange', render);
   initHome(homeCtx);
+  initVipBadge(vipCtx);
   await render();
 }
 
 /* ------------------------------ shell (Baji9-style chrome lives in home.js/home.css) ------------------------------ */
 function shell(active, content) {
-  return bwShell(homeCtx, active, content);
+  const html = bwShell(homeCtx, active, content);
+  setTimeout(() => { refreshVipBadge(vipCtx); }, 0);
+  return html;
 }
 
 function updateBalanceChip(balance) {
@@ -512,7 +518,7 @@ async function renderWallet() {
 
 function txnRow(t) {
   const meta = TXN_LABEL[t.type] || { en: t.type, bn: t.type, icon: '•' };
-  const sign = ['deposit', 'win', 'bonus'].includes(t.type) ? '+' : '−';
+  const sign = ['deposit', 'win', 'bonus', 'vip_reward', 'vip_gift'].includes(t.type) ? '+' : '−';
   const statusBadge = t.status === 'pending' ? '<span class="badge badge-amber">PENDING</span>' : t.status === 'rejected' ? '<span class="badge badge-red">REJECTED</span>' : '<span class="badge badge-green">COMPLETED</span>';
   return `<div class="row between" style="gap:10px">
     <div class="row" style="gap:10px;min-width:0">
@@ -522,7 +528,7 @@ function txnRow(t) {
         <div class="muted" style="font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(t.method || '')} · ${esc(t.ref || t.id)} · ${esc(fmtDate(t.createdAt))}</div>
       </div>
     </div>
-    <div class="text-right nowrap"><div style="font-weight:800;font-size:13.5px" class="${['deposit', 'win', 'bonus'].includes(t.type) ? 'green' : t.type === 'withdrawal' ? 'red' : ''}">${sign}${fmtMoney(t.amount)}</div><div class="mt-1">${statusBadge}</div></div>
+    <div class="text-right nowrap"><div style="font-weight:800;font-size:13.5px" class="${['deposit', 'win', 'bonus', 'vip_reward', 'vip_gift'].includes(t.type) ? 'green' : t.type === 'withdrawal' ? 'red' : ''}">${sign}${fmtMoney(t.amount)}</div><div class="mt-1">${statusBadge}</div></div>
   </div>`;
 }
 
@@ -1121,6 +1127,7 @@ async function render() {
     if (route.name === 'history') return await renderHistory();
     if (route.name === 'profile') return await renderProfile();
     if (route.name === 'promotions') return await renderPromotions();
+    if (route.name === 'vip') return await renderVipPage(vipCtx);
     if (['deposit', 'withdraw', 'records'].includes(route.name)) return await renderPayPage(route.name, { shell, state, api, toast, modal, esc, fmtMoney, fmtNum, fmtDate, navigate, updateBalanceChip, query: route.query || {} });
     return await renderLobby();
   } catch (e) {
@@ -1146,6 +1153,7 @@ const homeCtx = {
   PROVIDER_FALLBACK, BADGE_CLASS, avatarBg, initials,
   reload: () => render(),
 };
+const vipCtx = { state, api, toast, modal, esc, fmtMoney, fmtNum, fmtDate, navigate, updateBalanceChip, shell };
 
 /* ------------------------------ PWA service worker ------------------------------ */
 if ('serviceWorker' in navigator) {

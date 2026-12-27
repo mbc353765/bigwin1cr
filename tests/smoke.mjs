@@ -591,6 +591,98 @@ try {
   const p4BalNow = (await call('/api/auth/me', { token: p4Token })).json.user.balance;
   if (Math.abs(p4BalNow - p4BalBeforePay) > 0.001) await call('/api/admin/players/p004/adjust', { method: 'POST', token: aToken2, body: { amount: p4BalBeforePay - p4BalNow, reason: 'smoke test restore payment balance' } });
 
+
+  console.log('\n[18] VIP system (levels, tasks, rewards, admin)');
+  r = await call('/api/vip');
+  check('GET /api/vip without token → 401', r.status === 401, `HTTP ${r.status}`);
+  r = await call('/api/vip', { token: pToken });
+  const vip0 = r.json?.data;
+  check('GET /api/vip returns 5 levels + tasks + player status', r.status === 200 && vip0?.levels?.length === 5 && vip0?.tasks?.length >= 7 && Boolean(vip0?.status?.levelId), `level=${vip0?.status?.levelName} turnover=${vip0?.status?.monthlyTurnover} tasks=${vip0?.tasks?.length}`);
+  check('default VIP levels match LV666 reference model', (() => {
+    const s = vip0.levels || [];
+    return s.map((l) => l.id).join(',') === 'bronze,silver,gold,platinum,diamond'
+      && s[0].minTurnover === 0 && s[0].levelUpGift === 0
+      && s[1].minTurnover === 50000 && s[1].keepTurnover === 25000 && s[1].cashbackPct === 0.5 && s[1].dailyWithdrawLimit === 50000 && s[1].levelUpGift === 200 && s[1].birthdayBonus > 0 && s[1].withdrawalPriority === 'Standard'
+      && s[2].minTurnover === 200000 && s[2].cashbackPct === 0.7 && s[2].dailyWithdrawLimit === 100000 && s[2].levelUpGift === 1000 && s[2].withdrawalPriority === 'Fast'
+      && s[3].minTurnover === 1000000 && s[3].cashbackPct === 0.9 && s[3].dailyWithdrawLimit === 200000 && s[3].levelUpGift === 5000 && s[3].withdrawalPriority === 'Faster' && s[3].personalManager === true
+      && s[4].minTurnover === 3000000 && s[4].keepTurnover === 1500000 && s[4].cashbackPct === 1.2 && s[4].dailyWithdrawLimit === 500000 && s[4].levelUpGift === 15000 && s[4].withdrawalPriority === 'Fastest' && s[4].personalManager === true;
+  })(), (vip0.levels || []).map((l) => `${l.name}:${l.minTurnover}/${l.cashbackPct}%`).join(' '));
+  check('VIP status has points/progress/keep/levelGift fields', vip0?.status?.points === Math.floor(vip0.status.totalTurnover / 100) && vip0.pointsRate === 100 && typeof vip0.status.progress.pct === 'number' && typeof vip0.status.keep.ok === 'boolean' && typeof vip0.status.levelGift.claimable === 'boolean', `points=${vip0?.status?.points} total=${vip0?.status?.totalTurnover} pct=${vip0?.status?.progress?.pct}`);
+  check('default VIP tasks cover daily/weekly/level + metrics', (() => {
+    const ts = vip0.tasks || [];
+    const has = (id, type, metric) => ts.some((t) => t.id === id && t.type === type && t.metric === metric && typeof t.progress === 'number' && typeof t.claimable === 'boolean' && typeof t.claimed === 'boolean');
+    return has('vt_daily_bet_1000', 'daily', 'turnover') && has('vt_daily_deposit_500', 'daily', 'deposit') && has('vt_daily_jili_5', 'daily', 'gameRounds') && has('vt_weekly_turnover_25000', 'weekly', 'turnover') && has('vt_level_silver', 'level', 'turnover') && ts.find((t) => t.id === 'vt_daily_jili_5')?.provider === 'JILI';
+  })(), (vip0.tasks || []).map((t) => `${t.id}:${t.progress}/${t.target}`).join(' '));
+
+  // Admin creates a fresh task so the claim flow is repeatable across runs.
+  const vipSfx = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6);
+  r = await call('/api/admin/vip/tasks', { method: 'POST', token: aToken2, body: { title: 'Smoke VIP task ' + vipSfx, titleBn: 'স্মোক ভিআইপি টাস্ক', type: 'daily', metric: 'bets', target: 1, reward: 5, icon: '🧪', enabled: true } });
+  const smokeVipTask = r.json?.data;
+  check('POST /api/admin/vip/tasks creates a task', r.status === 200 && Boolean(smokeVipTask?.id) && smokeVipTask.reward === 5 && smokeVipTask.enabled === true, smokeVipTask?.id);
+  r = await call('/api/admin/vip/tasks/' + smokeVipTask.id, { method: 'PUT', token: aToken2, body: { title: 'Smoke VIP task updated ' + vipSfx, reward: 7 } });
+  check('PUT /api/admin/vip/tasks/:id updates a task', r.status === 200 && r.json.data.reward === 7 && r.json.data.title.startsWith('Smoke VIP task updated'), `reward=${r.json?.data?.reward}`);
+  r = await call('/api/admin/vip/tasks', { method: 'POST', token: aToken2, body: { title: 'Smoke impossible task ' + vipSfx, type: 'daily', metric: 'bets', target: 999999, reward: 9, icon: '🚫', enabled: true } });
+  const impossibleTask = r.json?.data;
+  r = await call('/api/vip/tasks/' + impossibleTask.id + '/claim', { method: 'POST', token: pToken, body: {} });
+  check('claiming incomplete VIP task → 400 task_not_complete', r.status === 400 && r.json?.error === 'task_not_complete', `HTTP ${r.status} ${r.json?.error}`);
+  const balVipBefore = (await call('/api/auth/me', { token: pToken })).json.user.balance;
+  r = await call('/api/vip/tasks/' + smokeVipTask.id + '/claim', { method: 'POST', token: pToken, body: {} });
+  check('POST /api/vip/tasks/:id/claim credits reward + records vip_reward txn', r.status === 200 && r.json?.data?.claim?.amount === 7 && Math.abs(r.json.data.balance - (balVipBefore + 7)) < 0.001 && r.json?.data?.transaction?.type === 'vip_reward', `balance ${balVipBefore} → ${r.json?.data?.balance}`);
+  const taskClaimId = r.json?.data?.claim?.id;
+  r = await call('/api/vip/tasks/' + smokeVipTask.id + '/claim', { method: 'POST', token: pToken, body: {} });
+  check('claiming same VIP task again → 409 already_claimed', r.status === 409 && r.json?.error === 'already_claimed', `HTTP ${r.status}`);
+  const balVipAfter = (await call('/api/auth/me', { token: pToken })).json.user.balance;
+  if (Math.abs(balVipAfter - balVipBefore) > 0.001) await call('/api/admin/players/p001/adjust', { method: 'POST', token: aToken2, body: { amount: balVipBefore - balVipAfter, reason: 'smoke test restore vip task reward' } });
+  await call('/api/admin/vip/tasks/' + smokeVipTask.id, { method: 'DELETE', token: aToken2 });
+  await call('/api/admin/vip/tasks/' + impossibleTask.id, { method: 'DELETE', token: aToken2 });
+  r = await call('/api/admin/vip/tasks/' + smokeVipTask.id, { method: 'DELETE', token: aToken2 });
+  check('DELETE /api/admin/vip/tasks/:id removes a task', r.status === 404, `HTTP ${r.status}`);
+
+  // Admin config update + validation.
+  const adminVip0 = (await call('/api/admin/vip', { token: aToken2 })).json.data;
+  check('GET /api/admin/vip returns config + players-per-level stats', adminVip0?.levels?.length === 5 && adminVip0?.stats?.playersPerLevel?.reduce((a, x) => a + x.count, 0) === adminVip0.stats.totalPlayers && adminVip0.stats.totalPlayers >= 14, `players=${adminVip0?.stats?.totalPlayers} perLevel=${JSON.stringify(adminVip0?.stats?.playersPerLevel?.map((x) => x.count))}`);
+  const origLevels = adminVip0.levels.map((l) => ({ id: l.id, minTurnover: l.minTurnover, keepTurnover: l.keepTurnover, cashbackPct: l.cashbackPct, dailyWithdrawLimit: l.dailyWithdrawLimit, levelUpGift: l.levelUpGift, birthdayBonus: l.birthdayBonus }));
+  r = await call('/api/admin/vip/levels', { method: 'PUT', token: pToken, body: { levels: origLevels } });
+  check('player token on PUT /api/admin/vip/levels → 403', r.status === 403, `HTTP ${r.status}`);
+  r = await call('/api/admin/vip/levels', { method: 'PUT', token: aToken2, body: { levels: [{ id: 'silver', minTurnover: 100, keepTurnover: 0, cashbackPct: 0.55 }] } });
+  check('PUT /api/admin/vip/levels updates threshold + cashback', r.status === 200 && r.json.data.levels.find((l) => l.id === 'silver').minTurnover === 100 && r.json.data.levels.find((l) => l.id === 'silver').cashbackPct === 0.55, `silver=${r.json?.data?.levels?.find((l) => l.id === 'silver')?.minTurnover}`);
+  r = await call('/api/admin/vip/levels', { method: 'PUT', token: aToken2, body: { levels: [{ id: 'gold', minTurnover: 10 }] } });
+  check('PUT /api/admin/vip/levels rejects out-of-order threshold → 400', r.status === 400, `HTTP ${r.status} ${r.json?.error}`);
+  r = await call('/api/admin/vip/levels', { method: 'PUT', token: aToken2, body: { levels: [{ id: 'bronze', cashbackPct: 150 }] } });
+  check('PUT /api/admin/vip/levels rejects invalid cashback → 400', r.status === 400, `HTTP ${r.status} ${r.json?.error}`);
+
+  // Level gift claim: find a demo player who reached Silver under the temporary threshold and has not claimed yet.
+  let giftToken = null; let giftVip = null;
+  for (let i = 1; i <= 14 && !giftToken; i += 1) {
+    const pid = 'p' + String(i).padStart(3, '0');
+    const lg = await call('/api/auth/login', { method: 'POST', body: { mode: 'demo', playerId: pid } });
+    if (lg.status !== 200) continue;
+    const vr = await call('/api/vip', { token: lg.json.token });
+    const st = vr.json?.data?.status;
+    if (st?.levelId === 'silver' && st.levelGift?.claimable) { giftToken = lg.json.token; giftVip = vr.json.data; }
+  }
+  if (giftToken) {
+    check('temporary threshold auto-upgrades player to Silver + shows claimable level gift', giftVip.status.levelGift.amount === 200 && giftVip.status.levelGift.claimable === true, `player=${giftVip.status.player.id} turnover=${giftVip.status.monthlyTurnover}`);
+    const bBefore = giftVip.status.player.balance;
+    r = await call('/api/vip/level-gift/claim', { method: 'POST', token: giftToken, body: {} });
+    check('POST /api/vip/level-gift/claim credits gift + records vip_gift txn', r.status === 200 && r.json?.data?.claim?.amount === 200 && r.json?.data?.transaction?.type === 'vip_gift' && Math.abs(r.json.data.balance - (bBefore + 200)) < 0.001, `balance ${bBefore} → ${r.json?.data?.balance}`);
+    r = await call('/api/vip/level-gift/claim', { method: 'POST', token: giftToken, body: {} });
+    check('claiming same level gift again → 409 already_claimed', r.status === 409 && r.json?.error === 'already_claimed', `HTTP ${r.status}`);
+    const bAfter = (await call('/api/auth/me', { token: giftToken })).json.user.balance;
+    if (Math.abs(bAfter - bBefore) > 0.001) await call('/api/admin/players/' + giftVip.status.player.id + '/adjust', { method: 'POST', token: aToken2, body: { amount: bBefore - bAfter, reason: 'smoke test restore vip level gift' } });
+  } else {
+    const lg = await call('/api/auth/login', { method: 'POST', body: { mode: 'demo', playerId: 'p001' } });
+    r = await call('/api/vip/level-gift/claim', { method: 'POST', token: lg.json.token, body: {} });
+    check('level gift already claimed on repeat run → 409/400', r.status === 409 || r.status === 400, `HTTP ${r.status} ${r.json?.error}`);
+  }
+  r = await call('/api/admin/vip/levels', { method: 'PUT', token: aToken2, body: { levels: origLevels } });
+  check('PUT /api/admin/vip/levels restores original config', r.status === 200 && r.json.data.levels.find((l) => l.id === 'silver').minTurnover === 50000 && r.json.data.levels.find((l) => l.id === 'silver').levelUpGift === 200 && r.json.data.levels.find((l) => l.id === 'silver').cashbackPct === 0.5);
+
+  r = await call('/api/admin/vip/claims?limit=20', { token: aToken2 });
+  check('GET /api/admin/vip/claims lists recent claims with player info', r.status === 200 && r.json.data.claims.some((c) => c.id === taskClaimId) && r.json.data.claims.every((c) => Boolean(c.playerName) && Boolean(c.playerUsername) && typeof c.amount === 'number'), `${r.json?.data?.total} claims`);
+  r = await call('/api/admin/vip', { token: pToken });
+  check('player token on GET /api/admin/vip → 403', r.status === 403, `HTTP ${r.status}`);
+
   console.log(`\n══════════════════════════════════════════\n  PASSED: ${passed}   FAILED: ${failed}\n══════════════════════════════════════════`);
   if (failed) console.log('Failed checks:\n - ' + failures.join('\n - '));
   await stopServer(server);

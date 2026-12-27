@@ -28,7 +28,7 @@ const fmtDay = (iso) => { const d = new Date(iso); return d.toLocaleDateString('
 const initials = (name) => String(name || '?').split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
 const avatarBg = (hue) => `linear-gradient(135deg, hsl(${hue} 80% 58%), hsl(${(hue + 60) % 360} 80% 45%))`;
 const CAT_COLORS = { slots: '#7c5cff', fish: '#22d3ee', live: '#f43f5e', table: '#f5b942', crash: '#fb923c', arcade: '#22c55e' };
-const TXN_LABEL = { deposit: 'ডিপোজিট', withdrawal: 'উইথড্র', bet: 'বেট', win: 'উইন', refund: 'রিফান্ড', bonus: 'বোনাস', adjustment: 'অ্যাডজাস্টমেন্ট' };
+const TXN_LABEL = { deposit: 'ডিপোজিট', withdrawal: 'উইথড্র', bet: 'বেট', win: 'উইন', refund: 'রিফান্ড', bonus: 'বোনাস', vip_reward: 'VIP টাস্ক রিওয়ার্ড', vip_gift: 'VIP লেভেল গিফট', adjustment: 'অ্যাডজাস্টমেন্ট' };
 const STATUS_BADGE = { completed: 'badge-green', pending: 'badge-amber', rejected: 'badge-red' };
 
 function toast(message, type = 'info') {
@@ -169,6 +169,7 @@ const SECTIONS = [
   { key: 'callbacks', label: 'Agsoft কলব্যাক', en: 'Agsoft Callbacks', icon: '🔗' },
   { key: 'games', label: 'গেম ম্যানেজমেন্ট', en: 'Games', icon: '🎮' },
   { key: 'promotions', label: 'প্রমোশন', en: 'Promotions', icon: '🎁' },
+  { key: 'vip', label: 'VIP ম্যানেজমেন্ট', en: 'VIP', icon: '👑' },
   { key: 'announcements', label: 'ঘোষণা', en: 'Announcements', icon: '📣' },
   { key: 'reports', label: 'রিপোর্ট', en: 'Reports', icon: '📊' },
   { key: 'audit', label: 'অডিট লগ', en: 'Audit', icon: '📝' },
@@ -1549,12 +1550,188 @@ async function renderPaymentMethods() {
   }));
 }
 
+
+/* ------------------------------ VIP management ------------------------------ */
+function vipTaskFormHtml(t = {}) {
+  const types = [['daily', 'Daily / দৈনিক'], ['weekly', 'Weekly / সাপ্তাহিক'], ['level', 'Level / লেভেল']];
+  const metrics = [['turnover', 'Turnover (bet amount) / টার্নওভার'], ['deposit', 'Deposit / ডিপোজিট'], ['bets', 'Bets / রাউন্ড সংখ্যা'], ['gameRounds', 'Game rounds (provider) / গেম রাউন্ড']];
+  return `<form id="vipTaskForm" class="col">
+    <div class="row wrap">
+      <div class="field grow"><label>Title (EN)</label><input class="input" name="title" value="${esc(t.title || '')}" placeholder="e.g. Bet ৳1,000 today" required /></div>
+      <div class="field grow"><label>Title (বাংলা)</label><input class="input" name="titleBn" value="${esc(t.titleBn || '')}" placeholder="যেমন আজ ৳১,০০০ বেট করুন" /></div>
+    </div>
+    <div class="row wrap">
+      <div class="field grow"><label>Type</label><select class="select" name="type">${types.map(([v, l]) => `<option value="${v}" ${(t.type || 'daily') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+      <div class="field grow"><label>Metric</label><select class="select" name="metric">${metrics.map(([v, l]) => `<option value="${v}" ${(t.metric || 'turnover') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+      <div class="field grow"><label>Provider (ঐচ্ছিক, gameRounds/turnover)</label><input class="input" name="provider" value="${esc(t.provider || '')}" placeholder="e.g. JILI" /></div>
+    </div>
+    <div class="row wrap">
+      <div class="field grow"><label>Target</label><input class="input" type="number" name="target" min="1" step="1" value="${esc(t.target ?? 1000)}" required /></div>
+      <div class="field grow"><label>Reward (৳)</label><input class="input" type="number" name="reward" min="0" step="1" value="${esc(t.reward ?? 20)}" required /></div>
+      <div class="field" style="max-width:100px"><label>Icon</label><input class="input" name="icon" value="${esc(t.icon || '🎯')}" /></div>
+      <label class="switch" style="align-self:flex-end;margin-bottom:8px"><input type="checkbox" name="enabled" ${t.enabled !== false ? 'checked' : ''} /><span class="track"></span><span>Enabled</span></label>
+    </div>
+    <div class="row wrap"><button class="btn btn-violet" type="submit">💾 ${t.id ? 'Save task' : 'Create task'}</button></div>
+  </form>`;
+}
+function readVipTaskForm(form) {
+  const fd = new FormData(form);
+  return {
+    title: fd.get('title'), titleBn: fd.get('titleBn'), type: fd.get('type'), metric: fd.get('metric'),
+    provider: fd.get('provider'), target: Number(fd.get('target')), reward: Number(fd.get('reward')),
+    icon: fd.get('icon'), enabled: fd.get('enabled') === 'on',
+  };
+}
+async function renderVip() {
+  const [vipRes, claimsRes] = await Promise.all([api('/admin/vip'), api('/admin/vip/claims?limit=50')]);
+  const d = vipRes.data;
+  const claims = claimsRes.data.claims || [];
+  const stats = d.stats;
+  const levels = d.levels || [];
+  const tasks = d.tasks || [];
+  const lvIcon = (id) => levels.find((l) => l.id === id)?.icon || '🛡️';
+  const content = `
+    <div class="alert alert-demo mb-2"><span>👑</span><div><strong>LV666-style VIP system:</strong> লেভেল থ্রেশহোল্ড, ক্যাশব্যাক, উইথড্র লিমিট, গিফট ও টাস্ক এখান থেকে এডিট করুন। সেভ করলে সঙ্গে সঙ্গে প্লেয়ার <span class="mono">#/vip</span> পেজে দেখাবে (লেভেল প্রতি রিকোয়েস্টে রিয়েল বেট/ট্রানজেকশন থেকে হিসাব হয়)।</div></div>
+    <div class="vip-admin-stats">
+      <div class="vip-admin-stat"><div class="k">Total Players</div><div class="v">${fmtNum(stats.totalPlayers)}</div><div class="s">সব প্লেয়ার</div></div>
+      <div class="vip-admin-stat"><div class="k">Monthly Turnover</div><div class="v">${fmtMoney(stats.totalMonthlyTurnover, 0)}</div><div class="s">${esc(stats.monthKey)}</div></div>
+      <div class="vip-admin-stat"><div class="k">Total Claims</div><div class="v">${fmtNum(stats.claims.total)}</div><div class="s">${fmtNum(stats.claims.taskClaims)} task · ${fmtNum(stats.claims.giftClaims)} gift</div></div>
+      <div class="vip-admin-stat"><div class="k">Rewards Paid</div><div class="v">${fmtMoney(stats.claims.totalAmount, 0)}</div><div class="s">মোট ভিআইপি রিওয়ার্ড</div></div>
+    </div>
+    <div class="vip-admin-levels">
+      ${stats.playersPerLevel.map((l) => `<div class="vip-admin-lv" style="--sc:${esc(l.color)}">
+        <span class="ic">${esc(lvIcon(l.id))}</span><div><b>${esc(l.name)}</b><small>${esc(l.nameBn || '')}</small></div><span class="n">${fmtNum(l.count)}</span>
+      </div>`).join('')}
+    </div>
+    <div class="card mb-2">
+      <div class="panel-head"><h3>🏆 VIP লেভেল কনফিগ / Level configuration</h3><button class="btn btn-violet btn-sm" id="vipLevelsSave" type="button">💾 Save levels</button></div>
+      <div class="vip-admin-table-wrap">
+        <table class="vip-admin-table" id="vipLevelsTable">
+          <thead><tr><th>Level</th><th>Min turnover ৳</th><th>Keep turnover ৳</th><th>Cashback %</th><th>Daily withdraw ৳</th><th>Level-up gift ৳</th><th>Birthday ৳</th><th>Priority</th></tr></thead>
+          <tbody>
+            ${levels.map((l) => `<tr data-level-row="${esc(l.id)}">
+              <td><div class="lv-name"><span>${esc(l.icon)}</span><div>${esc(l.name)}<small>${esc(l.nameBn || '')}</small></div></div></td>
+              <td><input class="input" type="number" min="0" step="1000" data-level-field="minTurnover" value="${esc(l.minTurnover)}" aria-label="${esc(l.name)} min turnover" /></td>
+              <td><input class="input" type="number" min="0" step="1000" data-level-field="keepTurnover" value="${esc(l.keepTurnover)}" aria-label="${esc(l.name)} keep turnover" /></td>
+              <td><input class="input" type="number" min="0" max="100" step="0.1" data-level-field="cashbackPct" value="${esc(l.cashbackPct)}" aria-label="${esc(l.name)} cashback percent" /></td>
+              <td><input class="input" type="number" min="0" step="1000" data-level-field="dailyWithdrawLimit" value="${esc(l.dailyWithdrawLimit)}" aria-label="${esc(l.name)} daily withdraw limit" /></td>
+              <td><input class="input" type="number" min="0" step="100" data-level-field="levelUpGift" value="${esc(l.levelUpGift)}" aria-label="${esc(l.name)} level-up gift" /></td>
+              <td><input class="input" type="number" min="0" step="100" data-level-field="birthdayBonus" value="${esc(l.birthdayBonus)}" aria-label="${esc(l.name)} birthday bonus" /></td>
+              <td class="nowrap">${esc(l.withdrawalPriority)}${l.personalManager ? '<br><small class="muted">👤 Manager</small>' : ''}</td>
+            </tr>`).join('')}
+          </tbody>
+        </table>
+      </div>
+      <div class="small muted mt-1">Bronze-এর min turnover ০ থাকবে; প্রতিটি লেভেলের threshold আগেরটির চেয়ে বেশি হতে হবে এবং keep turnover ≤ min turnover।</div>
+    </div>
+    <div class="panel-head"><div><h2 style="margin:0;font-size:18px">🎯 VIP টাস্ক ম্যানেজমেন্ট</h2><div class="muted small">${tasks.filter((t) => t.enabled).length} enabled / ${tasks.length} total · প্লেয়াররা প্রতিটি টাস্ক প্রতি পিরিয়ডে একবার ক্লেইম করতে পারে</div></div><button class="btn btn-violet btn-sm" id="vipNewTaskBtn" type="button">➕ New task</button></div>
+    <div class="card mb-2 hidden" id="vipTaskEditor"><div class="panel-head"><h3 id="vipTaskEditorTitle">New task</h3><button class="btn btn-sm btn-ghost" id="vipTaskCancelBtn" type="button">Cancel</button></div><div id="vipTaskEditorBody"></div></div>
+    <div class="mb-2">
+      ${tasks.map((t) => `<div class="vip-admin-task">
+        <div class="row between">
+          <div class="row" style="gap:10px;min-width:0;align-items:flex-start">
+            <span style="font-size:24px">${esc(t.icon || '🎯')}</span>
+            <div style="min-width:0">
+              <div class="vip-admin-task-title">${esc(t.title)}</div>
+              <div class="vip-admin-task-sub">${esc(t.titleBn || '')} · <span class="mono">${esc(t.id)}</span></div>
+              <div class="row wrap gap-sm mt-1">
+                <span class="badge badge-violet">${esc(t.type)}</span>
+                <span class="badge">${esc(t.metric)}${t.provider ? ' · ' + esc(t.provider) : ''}</span>
+                <span class="badge badge-gold">Target ${fmtNum(t.target)}</span>
+                <span class="badge badge-green">Reward ${fmtMoney(t.reward, 0)}</span>
+                <span class="badge ${t.enabled ? 'badge-green' : 'badge-red'}">${t.enabled ? 'ENABLED' : 'DISABLED'}</span>
+              </div>
+            </div>
+          </div>
+          <div class="row wrap">
+            <button class="btn btn-sm" type="button" data-edit-vip-task="${esc(t.id)}">✏️ Edit</button>
+            <button class="btn btn-sm ${t.enabled ? 'btn-danger' : 'btn-success'}" type="button" data-toggle-vip-task="${esc(t.id)}" data-enabled="${t.enabled ? '0' : '1'}">${t.enabled ? 'Disable' : 'Enable'}</button>
+            <button class="btn btn-sm btn-danger" type="button" data-del-vip-task="${esc(t.id)}">Delete</button>
+          </div>
+        </div>
+      </div>`).join('') || '<div class="empty-state">কোনো VIP টাস্ক নেই — নতুন টাস্ক যোগ করুন।</div>'}
+    </div>
+    <div class="card">
+      <div class="panel-head"><h3>🧾 Recent VIP Claims <span class="muted small" style="font-weight:600">· সর্বশেষ ${fmtNum(claims.length)} টি</span></h3><button class="btn btn-sm btn-ghost" id="vipClaimsRefresh" type="button">↻ Refresh</button></div>
+      <div class="vip-admin-table-wrap">
+        <table class="vip-admin-claims-table">
+          <thead><tr><th>Time</th><th>Player</th><th>Type</th><th>Reward</th><th>Reference</th></tr></thead>
+          <tbody>
+            ${claims.map((c) => `<tr>
+              <td class="nowrap muted">${esc(fmtDate(c.claimedAt))}</td>
+              <td><b>${esc(c.playerName)}</b><div class="muted small">@${esc(c.playerUsername)} · ${esc(c.playerId)}</div></td>
+              <td>${c.kind === 'level_gift' ? `🎁 Level gift${c.levelName ? ' · ' + esc(c.levelName) : ''}` : '🎯 Task reward'}</td>
+              <td class="nowrap"><b class="green">+${fmtMoney(c.amount, 0)}</b></td>
+              <td class="muted small">${esc(c.kind === 'level_gift' ? (c.levelId || '') : (c.taskTitle || c.taskId || ''))}<div class="mono">${esc(c.periodKey || '')}</div></td>
+            </tr>`).join('') || '<tr><td colspan="5" class="empty">এখনো কোনো ক্লেইম নেই।</td></tr>'}
+          </tbody>
+        </table>
+      </div>
+    </div>`;
+  $('#app').innerHTML = adminShell('vip', { bn: 'VIP ম্যানেজমেন্ট', en: 'VIP' }, content);
+  bindShell();
+
+  $('#vipLevelsSave').addEventListener('click', async () => {
+    const payload = [];
+    $$('[data-level-row]').forEach((row) => {
+      const item = { id: row.dataset.levelRow };
+      $$('[data-level-field]', row).forEach((inp) => { item[inp.dataset.levelField] = Number(inp.value); });
+      payload.push(item);
+    });
+    const btn = $('#vipLevelsSave');
+    btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> Saving…';
+    try {
+      await api('/admin/vip/levels', { method: 'PUT', body: { levels: payload } });
+      toast('VIP লেভেল কনফিগ সেভ হয়েছে', 'success');
+      await render();
+    } catch (err) {
+      toast(err.message, 'error');
+      btn.disabled = false; btn.textContent = '💾 Save levels';
+    }
+  });
+
+  const editor = $('#vipTaskEditor');
+  const openEditor = (task = null) => {
+    $('#vipTaskEditorTitle').textContent = task ? `Edit: ${task.title}` : 'New VIP task';
+    $('#vipTaskEditorBody').innerHTML = vipTaskFormHtml(task || {});
+    editor.classList.remove('hidden');
+    $('#vipTaskForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        if (task) await api('/admin/vip/tasks/' + encodeURIComponent(task.id), { method: 'PUT', body: readVipTaskForm(e.target) });
+        else await api('/admin/vip/tasks', { method: 'POST', body: readVipTaskForm(e.target) });
+        toast(task ? 'টাস্ক আপডেট হয়েছে' : 'নতুন VIP টাস্ক তৈরি হয়েছে', 'success');
+        await render();
+      } catch (err) { toast(err.message, 'error'); }
+    });
+    editor.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+  $('#vipNewTaskBtn').addEventListener('click', () => openEditor(null));
+  $('#vipTaskCancelBtn').addEventListener('click', () => editor.classList.add('hidden'));
+  $$('[data-edit-vip-task]').forEach((b) => b.addEventListener('click', () => openEditor(tasks.find((t) => t.id === b.dataset.editVipTask))));
+  $$('[data-toggle-vip-task]').forEach((b) => b.addEventListener('click', async () => {
+    try {
+      await api('/admin/vip/tasks/' + encodeURIComponent(b.dataset.toggleVipTask), { method: 'PUT', body: { enabled: b.dataset.enabled === '1' } });
+      await render();
+    } catch (err) { toast(err.message, 'error'); }
+  }));
+  $$('[data-del-vip-task]').forEach((b) => b.addEventListener('click', async () => {
+    if (!confirm('এই VIP টাস্কটি মুছে ফেলবেন?')) return;
+    try {
+      await api('/admin/vip/tasks/' + encodeURIComponent(b.dataset.delVipTask), { method: 'DELETE' });
+      toast('VIP টাস্ক মুছে ফেলা হয়েছে', 'success');
+      await render();
+    } catch (err) { toast(err.message, 'error'); }
+  }));
+  $('#vipClaimsRefresh').addEventListener('click', () => render());
+}
+
 /* ------------------------------ routing ------------------------------ */
 function parseHash() {
   const raw = (location.hash || '#/dashboard').replace(/^#\/?/, '');
   const seg = raw.split('?')[0].split('/').filter(Boolean);
   const key = seg[0] || 'dashboard';
-  return ['login', 'dashboard', 'ggr', 'deposits', 'withdrawals', 'payments', 'players', 'transactions', 'callbacks', 'approvals', 'games', 'promotions', 'announcements', 'reports', 'audit', 'settings'].includes(key) ? key : 'dashboard';
+  return ['login', 'dashboard', 'ggr', 'deposits', 'withdrawals', 'payments', 'players', 'transactions', 'callbacks', 'approvals', 'games', 'promotions', 'vip', 'announcements', 'reports', 'audit', 'settings'].includes(key) ? key : 'dashboard';
 }
 function navigate(hash) { if (location.hash === hash) render(); else location.hash = hash; }
 function forceLogout() {
@@ -1585,6 +1762,7 @@ async function render() {
     if (section === 'approvals') return await renderApprovals();
     if (section === 'games') return await renderGames();
     if (section === 'promotions') return await renderPromotions();
+    if (section === 'vip') return await renderVip();
     if (section === 'announcements') return await renderAnnouncements();
     if (section === 'reports') return await renderReports();
     if (section === 'audit') return await renderAudit();

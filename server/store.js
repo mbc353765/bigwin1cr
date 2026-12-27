@@ -9,6 +9,7 @@ import crypto from 'node:crypto';
 import { APP_ROOT, envBool, envNum } from './env.js';
 import { buildSeed, buildGames, POPULAR_DEFAULT } from './seed.js';
 import * as agsoft from '../provider/agsoft.js';
+import { ensureVip } from './vip.js';
 
 const DATA_DIR = path.join(APP_ROOT, 'data');
 const STORE_FILE = path.join(DATA_DIR, 'store.json');
@@ -115,6 +116,8 @@ function normalize(s) {
       s.meta.migrated = true;
     }
   }
+  // VIP config + claim state (LV666-style levels & tasks).
+  if (ensureVip(s)) s.meta.migrated = true;
   return s;
 }
 
