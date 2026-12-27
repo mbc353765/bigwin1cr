@@ -142,7 +142,7 @@ function isLiveCatalog(s) {
 
 /** Provider cards for lobby/provider pages: live Agsoft providers once synced, static demo list otherwise. */
 function providerMetaForState(s) {
-  if (!isLiveCatalog(s)) return PROVIDERS;
+  if (DEMO_MODE || !isLiveCatalog(s)) return PROVIDERS;
   const names = new Map();
   for (const p of (s.liveProviders || [])) {
     if (p && p.name) names.set(String(p.name).toLowerCase(), p);
@@ -270,13 +270,15 @@ function publicGameImage(g) {
 
 function gamePublic(g) {
   const providerImage = publicGameImage(g);
-  // Live Agsoft games use the bundled cover image when one exists for their game code.
-  const coverImage = g.source === 'agsoft' && g.code && covers.has(g.code) ? '/img/ag/' + g.code + '.webp' : null;
+  // Any game whose code has a bundled Agsoft cover uses that real cover (live and demo catalog).
+  const coverImage = g.code && covers.has(g.code) ? '/img/ag/' + g.code + '.webp' : null;
+  // Admin-edited local artwork wins over the catalog cover; otherwise prefer the bundled cover.
+  const adminLocalImage = providerImage && providerImage.startsWith('/img/') && !providerImage.startsWith('/img/ag/') ? providerImage : null;
   return {
     id: g.id, code: g.code, name: g.name, nameBn: g.nameBn, provider: g.provider, category: g.category,
     rtp: g.rtp, volatility: g.volatility, icon: g.icon, gradient: g.gradient, badge: g.badge,
     enabled: g.enabled, sort: g.sort, demo: Boolean(g.demo), source: g.source || (g.demo === false ? 'agsoft' : 'demo'),
-    image: coverImage || providerImage || (g.source === 'agsoft' ? null : GAME_ART[g.name] || null),
+    image: adminLocalImage || coverImage || providerImage || (g.source === 'agsoft' ? null : GAME_ART[g.name] || null),
     popular: Boolean(g.popular), minBet: g.minBet ?? 10, maxBet: g.maxBet ?? 5000,
     featuredJili: g.provider === 'JILI' && Boolean(g.popular),
   };
@@ -820,7 +822,11 @@ app.get('/api/games', requirePlayer, (req, res) => {
   const { category = 'all', search = '', provider = 'all', sort = 'sort', popular = '' } = req.query;
   let games = s.games.filter((g) => g.enabled);
   if (category && category !== 'all') games = games.filter((g) => g.category === category);
-  if (provider && provider !== 'all') games = games.filter((g) => g.provider.toLowerCase() === String(provider).toLowerCase());
+  if (provider && provider !== 'all') {
+    const want = String(provider).trim().toLowerCase();
+    const prov = want === 'pragmatic' ? 'pragmatic play' : want;
+    games = games.filter((g) => g.provider.toLowerCase() === prov);
+  }
   if (['1', 'true', 'yes'].includes(String(popular).toLowerCase())) games = games.filter((g) => g.popular);
   const q = String(search).trim().toLowerCase();
   if (q) games = games.filter((g) => `${g.name} ${g.nameBn} ${g.provider} ${g.category} ${g.code}`.toLowerCase().includes(q));
@@ -1627,7 +1633,11 @@ app.get('/api/admin/games', requireAdmin, (req, res) => {
   const q = String(search).trim().toLowerCase();
   if (q) games = games.filter((g) => `${g.name} ${g.nameBn} ${g.provider} ${g.code} ${g.category}`.toLowerCase().includes(q));
   if (category !== 'all') games = games.filter((g) => g.category === category);
-  if (provider !== 'all') games = games.filter((g) => g.provider.toLowerCase() === String(provider).toLowerCase());
+  if (provider !== 'all') {
+    const want = String(provider).trim().toLowerCase();
+    const prov = want === 'pragmatic' ? 'pragmatic play' : want;
+    games = games.filter((g) => g.provider.toLowerCase() === prov);
+  }
   if (popular === 'yes') games = games.filter((g) => g.popular);
   if (popular === 'no') games = games.filter((g) => !g.popular);
   if (status === 'enabled') games = games.filter((g) => g.enabled);
@@ -1675,7 +1685,7 @@ app.patch('/api/admin/games/:id', requireAdmin, (req, res) => {
   if (body.badge !== undefined) { const v = String(body.badge).trim().toUpperCase().slice(0, 8); if (v !== (g.badge || '')) { g.badge = v; changes.push('badge=' + (v || 'none')); } }
   if (body.image !== undefined) {
     const v = String(body.image || '').trim();
-    const isLocalImg = /^\/img\/[A-Za-z0-9._-]+$/.test(v);
+    const isLocalImg = /^\/img\/[A-Za-z0-9._/-]+$/.test(v) && !v.includes('..');
     const isProviderImg = g.source === 'agsoft' && /^https?:\/\/[^\s]+$/i.test(v);
     if (v && !isLocalImg && !isProviderImg) return res.status(400).json({ ok: false, error: 'invalid_image' });
     if ((g.image || '') !== v) { g.image = v || null; changes.push('image=' + (v || 'auto')); }
