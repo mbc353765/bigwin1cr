@@ -4,7 +4,13 @@
  * used while DEMO_MODE is on or the live Agsoft API has not been verified.
  */
 
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { defaultVipConfig } from './vip.js';
+
+const CATALOG_FILE = path.join(path.dirname(fileURLToPath(import.meta.url)), 'ag-catalog.json');
+export const AG_CATALOG = JSON.parse(fs.readFileSync(CATALOG_FILE, 'utf8'));
 
 function mulberry32(seed) {
   let a = seed >>> 0;
@@ -17,18 +23,34 @@ function mulberry32(seed) {
 }
 
 export const POPULAR_DEFAULT = new Set([
-  // JILI popular list (shown first on the JILI provider page)
-  'Super Ace', 'Money Coming', 'Boxing King', 'Jackpot Fishing', 'Dragon Fishing', 'All-star Fishing', 'Bombing Fishing',
-  // Popular picks from other providers
-  'Fortune Tiger', 'Sweet Bonanza', 'Gates of Olympus', 'Live Roulette', 'Teen Patti', 'Aviator', 'Plinko',
+  'Super Ace', 'Money Coming', 'Boxing King', 'Fortune Tiger',
+  'Gates of Olympus', 'Sweet Bonanza', 'Mahjong Ways', 'Aviator',
 ]);
 
 export const PROVIDERS = [
-  { slug: 'jili', name: 'JILI', nameBn: 'জিলি', tagline: 'Arcade-style slots & fishing favourites', taglineBn: 'আর্কেড স্টাইল স্লট ও ফিশিং ফেভারিট', icon: '🎯', color: '#f43f5e', color2: '#7c2d12' },
-  { slug: 'pgsoft', name: 'PGSoft', nameBn: 'পিজিসফট', tagline: 'Pocket Games Soft — cinematic slots', taglineBn: 'পকেট গেমস সফট — সিনেমাটিক স্লট', icon: '🐯', color: '#f59e0b', color2: '#7c2d12' },
-  { slug: 'pragmatic', name: 'Pragmatic', nameBn: 'প্র্যাগমেটিক', tagline: 'Pragmatic Play — big win slots', taglineBn: 'প্র্যাগমেটিক প্লে — বড় জয়ের স্লট', icon: '🍬', color: '#ec4899', color2: '#4c1d95' },
-  { slug: 'bg', name: 'BG', nameBn: 'বিজি', tagline: 'Live casino, table, crash & arcade', taglineBn: 'লাইভ ক্যাসিনো, টেবিল, ক্র্যাশ ও আর্কেড', icon: '🎥', color: '#22d3ee', color2: '#164e63' },
+  { code: 'AG_HOT_JILI', slug: 'jili', name: 'JILI', nameBn: 'জিলি', tagline: 'Arcade-style slots & fishing favourites', taglineBn: 'আর্কেড স্টাইল স্লট ও ফিশিং ফেভারিট', icon: '🎯', color: '#f43f5e', color2: '#7c2d12' },
+  { code: 'AG_HOT_PG', slug: 'pgsoft', name: 'PGSoft', nameBn: 'পিজিসফট', tagline: 'Pocket Games Soft — cinematic slots', taglineBn: 'পকেট গেমস সফট — সিনেমাটিক স্লট', icon: '🐯', color: '#f59e0b', color2: '#7c2d12' },
+  { code: 'AG_HOT_PP', slug: 'pragmatic-play', name: 'Pragmatic Play', nameBn: 'প্র্যাগমেটিক প্লে', tagline: 'Pragmatic Play — big win slots', taglineBn: 'প্র্যাগমেটিক প্লে — বড় জয়ের স্লট', icon: '🍬', color: '#ec4899', color2: '#4c1d95' },
+  { code: 'AG_HOT_BG', slug: 'bg', name: 'BG', nameBn: 'বিজি', tagline: 'Live casino, table, crash & arcade', taglineBn: 'লাইভ ক্যাসিনো, টেবিল, ক্র্যাশ ও আর্কেড', icon: '🎥', color: '#22d3ee', color2: '#164e63' },
+  { code: 'AG_HOT_WG', slug: 'wg-games', name: 'WG Games', nameBn: 'ডব্লিউজি', tagline: 'WG — colourful slot adventures', taglineBn: 'ডব্লিউজি — রঙিন স্লট অ্যাডভেঞ্চার', icon: '🎮', color: '#14b8a6', color2: '#134e4a' },
+  { code: 'AG_HOT_CP', slug: 'cp-games', name: 'CP Games', nameBn: 'সিপি', tagline: 'CP — classic slots & jackpots', taglineBn: 'সিপি — ক্লাসিক স্লট ও জ্যাকপট', icon: '🎰', color: '#f472b6', color2: '#831843' },
+  { code: 'AG_HOT_JDB', slug: 'jdb', name: 'JDB', nameBn: 'জেডিবি', tagline: 'JDB — arcade-style slot hits', taglineBn: 'জেডিবি — আর্কেড স্টাইল স্লট', icon: '🀄', color: '#3b82f6', color2: '#1e3a8a' },
+  { code: 'AG_HOT_FC', slug: 'fc', name: 'FC', nameBn: 'এফসি', tagline: 'FC — fast-paced slots', taglineBn: 'এফসি — দ্রুতগতির স্লট', icon: '⚽', color: '#22c55e', color2: '#14532d' },
+  { code: 'AG_HOT_TADA', slug: 'tada', name: 'TADA', nameBn: 'তাদা', tagline: 'TADA — bold slot gaming', taglineBn: 'তাদা — দুঃসাহসী স্লট গেমিং', icon: '🎲', color: '#a855f7', color2: '#2e1065' },
+  { code: 'AG_HOT_HSD', slug: 'hsd', name: 'HSD', nameBn: 'এইচএসডি', tagline: 'HSD — high-volatility slots', taglineBn: 'এইচএসডি — হাই ভোলাটিলিটি স্লট', icon: '🔥', color: '#ff7a1a', color2: '#7c2d12' },
+  { code: 'HOT_EVO', slug: 'evoplay', name: 'Evoplay', nameBn: 'ইভোপ্লে', tagline: 'Evoplay — cinematic slot worlds', taglineBn: 'ইভোপ্লে — সিনেমাটিক স্লট', icon: '🎬', color: '#8b5cf6', color2: '#312e81' },
+  { code: 'HOT_CQ9', slug: 'cq9', name: 'CQ9', nameBn: 'সিকিউ৯', tagline: 'CQ9 — Asian slot favourites', taglineBn: 'সিকিউ৯ — এশিয়ান স্লট ফেভারিট', icon: '🀄', color: '#22d3ee', color2: '#164e63' },
+  { code: 'HOT_OAKS', slug: '3-oaks-gaming', name: '3 Oaks Gaming', nameBn: 'থ্রি ওকস', tagline: '3 Oaks Gaming — jackpot slots', taglineBn: 'থ্রি ওকস — জ্যাকপট স্লট', icon: '🍀', color: '#ef4444', color2: '#7f1d1d' },
 ];
+
+const PROVIDER_BY_CODE = new Map(PROVIDERS.map((p) => [p.code, p]));
+const FIXED_GAME_IDS = {
+  '126': 'g001', // Fortune Tiger (PGSoft)
+  'AG_PRAGMATIC_vs20fruitsw': 'g002', // Sweet Bonanza
+  'SUPER_ACE': 'g014', // Super Ace (JILI)
+  'AG_JILI_BoxingKing': 'g015', // Boxing King (JILI)
+  'AVIATOR': 'g038', // Aviator (BG)
+};
 
 const GAME_SEED = [
   // [name, nameBn, provider, category, rtp, volatility, icon, c1, c2, badge]
@@ -130,23 +152,41 @@ const PROMO_SEED = [
 export const DISABLED_DEFAULT = new Set(['Book of Dead', 'Cai Shen Fishing']);
 
 export function buildGames() {
-  return GAME_SEED.map((g, i) => ({
-    id: 'g' + String(i + 1).padStart(3, '0'),
-    code: g[0].toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 24),
-    name: g[0],
-    nameBn: g[1],
-    provider: g[2],
-    category: g[3],
-    rtp: g[4],
-    volatility: g[5],
-    icon: g[6],
-    gradient: [g[7], g[8]],
-    badge: g[9] || '',
-    enabled: g[0] === 'Super Ace' ? true : !DISABLED_DEFAULT.has(g[0]), // a couple disabled by default; Super Ace always enabled
-    popular: POPULAR_DEFAULT.has(g[0]),
-    sort: (i + 1) * 10,
-    demo: true,
-  }));
+  const used = new Set(Object.values(FIXED_GAME_IDS));
+  let seq = 1;
+  const nextId = () => {
+    while (true) {
+      const id = 'g' + String(seq++).padStart(3, '0');
+      if (!used.has(id)) { used.add(id); return id; }
+    }
+  };
+  return AG_CATALOG.map((c, i) => {
+    const prov = PROVIDER_BY_CODE.get(c.provider) || {};
+    const providerName = c.providerName || prov.name || c.provider;
+    const id = FIXED_GAME_IDS[c.code] || nextId();
+    used.add(id);
+    const sort = c.code === 'SUPER_ACE' ? 1 : c.code === 'AVIATOR' ? 2 : (i + 1) * 10;
+    return {
+      id,
+      code: c.code,
+      name: c.name,
+      nameBn: c.nameBn || c.name,
+      provider: providerName,
+      providerCode: c.provider,
+      category: c.category || 'slots',
+      rtp: 96,
+      volatility: 'medium',
+      icon: prov.icon || '🎮',
+      gradient: [prov.color || '#7c5cff', prov.color2 || '#1e1b4b'],
+      badge: '',
+      enabled: c.enabled !== false,
+      popular: Boolean(c.popular),
+      sort,
+      image: c.image || null,
+      source: 'demo',
+      demo: true,
+    };
+  });
 }
 
 export function buildSeed(now = new Date()) {
@@ -304,7 +344,7 @@ export function buildSeed(now = new Date()) {
       const p = pick(activePlayers);
       const cat = pickCategory();
       const pool = games.filter((g) => g.category === cat);
-      const g = pick(pool);
+      const g = pick(pool.length ? pool : games);
       const at = nowMs - d * dayMs - Math.floor(rand() * 20 * 3600000);
       if (at > nowMs) continue;
       const betAmount = round2(pick([10, 20, 20, 50, 50, 100, 100, 200, 250, 500, 1000]));
