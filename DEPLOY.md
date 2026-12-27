@@ -351,6 +351,39 @@ cd /opt/agsoft-app && sudo npm run probe        # অথবা অ্যাড�
 
 ---
 
+## ৭.১ Agsoft single-wallet callback URL (লাইভ গেম লঞ্চের জন্য বাধ্যতামূলক)
+
+Agsoft **single-wallet** মোডে গেম লঞ্চ (`POST /game/v5/game/url`) করার আগে Agsoft আপনার সার্ভারের wallet
+callback URL-গুলো কল করে প্লেয়ারের ব্যালেন্স যাচাই ও বেট/উইন সেটেল করে। এই path-গুলো না থাকলে Agsoft
+`G20008 — 查询余额异常: 访问路径不存在` দেয়। তাই Agsoft merchant configuration / Agsoft contact-কে নিচের
+৫টি URL দিন (POST JSON, session cookie লাগে না):
+
+| Endpoint | কী করে |
+|---|---|
+| `POST {PUBLIC_BASE_URL}/wallet/balance` | প্লেয়ারের ওয়ালেট ব্যালেন্স জিজ্ঞাসা |
+| `POST {PUBLIC_BASE_URL}/player/info` | প্লেয়ারের তথ্য জিজ্ঞাসা |
+| `POST {PUBLIC_BASE_URL}/wallet/bet` | বেট নোটিফিকেশন (ব্যালেন্স ডেবিট) |
+| `POST {PUBLIC_BASE_URL}/wallet/win` | সেটেলমেন্ট/পেআউট (ব্যালেন্স ক্রেডিট; `type` = `win` / `bet_win`) |
+| `POST {PUBLIC_BASE_URL}/wallet/cancel` | অর্ডার বাতিল (রিফান্ড) |
+
+- `.env`-এ `PUBLIC_BASE_URL=https://play.example.com` (আপনার আসল ডোমেইন, শেষে `/` ছাড়া) বসান। না বসালে
+  অ্যাডমিন প্যানেল বর্তমান request host থেকে URL দেখায় — প্রোডাকশনে সেট করাই ভালো।
+- একই রুটগুলো `/api/agsoft/wallet/balance`, `/api/agsoft/wallet/bet`, `/api/agsoft/wallet/win`,
+  `/api/agsoft/wallet/cancel` ও `/api/agsoft/player/info`-তেও মিরর করা আছে।
+- ঐচ্ছিক সিকিউরিটি: `.env`-এ `AGSOFT_CALLBACK_SECRET=<গোপন স্ট্রিং>` দিলে Agsoft-কে প্রতিটি কলে হেডার
+  `X-CALLBACK-SECRET: <স্ট্রিং>` (বা `?secret=<স্ট্রিং>`) পাঠাতে হবে; না দিলে endpoint খোলা থাকে।
+- প্রতিটি callback-এর ইনকামিং payload key, ফলাফল, ব্যালেন্স ও status অ্যাডমিন প্যানেলের
+  **Agsoft কলব্যাক** (`#/callbacks`) সেকশনে দেখা যায় — Agsoft-এর সাথে ডিবাগ করতে এখান থেকে দেখুন।
+- রেসপন্স ফরম্যাট: `{ "code": "C10000", "msg": "Request succeeded", "success": true, "data": { "merchantBetId": "...", "balance": "108.50" } }`
+  (ব্যালেন্স সবসময় fixed-point স্ট্রিং, যেমন `"108.50"`)। একই `transactionId` বারবার এলে আগের ফলাফলই ফেরত
+  যায় — ব্যালেন্স দুইবার ডেবিট/ক্রেডিট হয় না।
+
+**বাংলা সারমর্ম:** Agsoft-কে উপরের ৫টি URL (আপনার ডোমেইনসহ) দিন, `.env`-এ `PUBLIC_BASE_URL` বসিয়ে
+সার্ভার রিস্টার্ট করুন, তারপর অ্যাডমিন → Agsoft কলব্যাক সেকশনে এসে প্রথম গেম লঞ্চে callback আসছে কিনা দেখুন।
+`G20008 查询余额异常` আর না এলে live launch কাজ করবে।
+
+---
+
 ## ৮. ডিপ্লয়ের পর যাচাই (Checklist)
 
 ```bash

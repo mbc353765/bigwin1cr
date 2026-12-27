@@ -28,7 +28,7 @@ const fmtDay = (iso) => { const d = new Date(iso); return d.toLocaleDateString('
 const initials = (name) => String(name || '?').split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
 const avatarBg = (hue) => `linear-gradient(135deg, hsl(${hue} 80% 58%), hsl(${(hue + 60) % 360} 80% 45%))`;
 const CAT_COLORS = { slots: '#7c5cff', fish: '#22d3ee', live: '#f43f5e', table: '#f5b942', crash: '#fb923c', arcade: '#22c55e' };
-const TXN_LABEL = { deposit: 'ডিপোজিট', withdrawal: 'উইথড্র', bet: 'বেট', win: 'উইন', bonus: 'বোনাস', adjustment: 'অ্যাডজাস্টমেন্ট' };
+const TXN_LABEL = { deposit: 'ডিপোজিট', withdrawal: 'উইথড্র', bet: 'বেট', win: 'উইন', refund: 'রিফান্ড', bonus: 'বোনাস', adjustment: 'অ্যাডজাস্টমেন্ট' };
 const STATUS_BADGE = { completed: 'badge-green', pending: 'badge-amber', rejected: 'badge-red' };
 
 function toast(message, type = 'info') {
@@ -166,6 +166,7 @@ const SECTIONS = [
   { key: 'approvals', label: 'অ্যাপ্রুভাল', en: 'Approvals', icon: '✅', pill: 'approvals' },
   { key: 'players', label: 'প্লেয়ার', en: 'Players', icon: '👥' },
   { key: 'transactions', label: 'সব ট্রানজেকশন', en: 'Transactions', icon: '🧾' },
+  { key: 'callbacks', label: 'Agsoft কলব্যাক', en: 'Agsoft Callbacks', icon: '🔗' },
   { key: 'games', label: 'গেম ম্যানেজমেন্ট', en: 'Games', icon: '🎮' },
   { key: 'promotions', label: 'প্রমোশন', en: 'Promotions', icon: '🎁' },
   { key: 'announcements', label: 'ঘোষণা', en: 'Announcements', icon: '📣' },
@@ -598,7 +599,7 @@ async function renderTransactions() {
   const content = `
     <div class="toolbar">
       <div class="search-box"><span class="icon">🔍</span><input class="input" id="txnSearch" placeholder="ID, রেফ, প্লেয়ার বা মেথড…" value="${esc(state.txns.search)}" /></div>
-      <select class="select" id="txnType">${[['all', 'সব টাইপ'], ['deposit', 'ডিপোজিট'], ['withdrawal', 'উইথড্র'], ['bonus', 'বোনাস'], ['bet', 'বেট'], ['win', 'উইন']].map(([v, l]) => `<option value="${v}" ${state.txns.type === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
+      <select class="select" id="txnType">${[['all', 'সব টাইপ'], ['deposit', 'ডিপোজিট'], ['withdrawal', 'উইথড্র'], ['bonus', 'বোনাস'], ['bet', 'বেট'], ['win', 'উইন'], ['refund', 'রিফান্ড']].map(([v, l]) => `<option value="${v}" ${state.txns.type === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
       <select class="select" id="txnStatus">${[['all', 'সব স্ট্যাটাস'], ['pending', 'Pending'], ['completed', 'Completed'], ['rejected', 'Rejected']].map(([v, l]) => `<option value="${v}" ${state.txns.status === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
       <input class="input" type="date" id="txnFrom" value="${esc(state.txns.from)}" title="From date" />
       <input class="input" type="date" id="txnTo" value="${esc(state.txns.to)}" title="To date" />
@@ -958,6 +959,35 @@ async function renderReports() {
   $('#repReset').addEventListener('click', () => { state.reports = { from: '', to: '' }; render(); });
 }
 
+/* ------------------------------ Agsoft wallet callbacks ------------------------------ */
+async function renderAgsoftCallbacks() {
+  const d = (await api('/admin/agsoft-callbacks?limit=100')).data;
+  const urls = d.urls || { baseUrl: '', urls: [] };
+  const content = `
+    <div class="alert alert-demo mb-2"><span>🔗</span><div><strong>Agsoft single-wallet callbacks:</strong> নিচের ৫টি URL Agsoft-এর merchant configuration / admin panel-এ বসান। প্রতিটি endpoint <span class="mono">POST JSON</span>, session cookie লাগে না। ${urls.secretConfigured ? '<b>AGSOFT_CALLBACK_SECRET</b> সেট আছে — হেডার <span class="mono">X-CALLBACK-SECRET</span> বা <span class="mono">?secret=</span> লাগবে।' : '<b>AGSOFT_CALLBACK_SECRET</b> সেট নেই (open endpoint) — প্রোডাকশনে সেট করা ভালো।'}</div></div>
+    <div class="card mb-2">
+      <div class="panel-head"><h3>Callback URLs — base: <span class="mono">${esc(urls.baseUrl)}</span></h3><span class="badge badge-violet">${fmtNum(d.processedCount)} processed txn</span></div>
+      <div class="table-wrap"><table class="table" style="min-width:620px"><thead><tr><th>Endpoint</th><th>URL</th><th>কাজ</th></tr></thead>
+      <tbody>${(urls.urls || []).map((u) => `<tr><td class="nowrap"><span class="badge">${esc(u.method)} ${esc(u.path)}</span></td><td class="mono small" style="word-break:break-all">${esc(u.url)}</td><td class="small">${esc(u.desc)}</td></tr>`).join('')}</tbody></table></div>
+      <p class="muted small mt-1" style="margin-bottom:0">Base URL: <span class="mono">PUBLIC_BASE_URL</span> env সেট থাকলে সেটি, না থাকলে বর্তমান request host থেকে নেওয়া হয়েছে। Mirror paths: <span class="mono">/api/agsoft/wallet/balance</span>, <span class="mono">/api/agsoft/wallet/bet</span>, <span class="mono">/api/agsoft/wallet/win</span>, <span class="mono">/api/agsoft/wallet/cancel</span>, <span class="mono">/api/agsoft/player/info</span>।</p>
+    </div>
+    <div class="card">
+      <div class="panel-head"><h3>সর্বশেষ Agsoft wallet callbacks</h3><span class="muted small">${fmtNum(d.total)} টি লগ</span></div>
+      <div class="table-wrap"><table class="table" style="min-width:820px"><thead><tr><th>সময়</th><th>Type</th><th>Player</th><th class="text-right">Amount</th><th>Transaction ID</th><th>Status</th><th>Incoming keys</th></tr></thead>
+      <tbody>${(d.callbacks || []).map((c) => `<tr>
+        <td class="muted small nowrap">${esc(fmtDate(c.at))}</td>
+        <td class="nowrap"><span class="badge badge-violet">${esc(c.kind)}</span>${c.type ? ` <span class="muted small">${esc(c.type)}</span>` : ''}</td>
+        <td><span class="mono small">${esc(c.playerId || '—')}</span>${c.playerId && !c.playerFound ? ' <span class="badge badge-amber">unknown</span>' : ''}</td>
+        <td class="text-right nowrap">${c.amount ? fmtMoney(c.amount) : '—'}</td>
+        <td class="mono small">${esc(c.transactionId || '—')}</td>
+        <td><span class="badge ${c.status === 'ok' ? 'badge-green' : ['duplicate', 'unknown_player'].includes(c.status) ? 'badge-amber' : 'badge-red'}">${esc(c.status)}</span>${c.code ? ` <span class="mono small">${esc(c.code)}</span>` : ''}${c.balance ? `<div class="muted small">bal ${esc(c.balance)}</div>` : ''}</td>
+        <td class="muted small" style="max-width:260px;word-break:break-all">${esc((c.keys || []).join(', '))}</td>
+      </tr>`).join('') || '<tr><td colspan="7" class="empty">এখনো কোনো Agsoft callback আসেনি</td></tr>'}</tbody></table></div>
+    </div>`;
+  $('#app').innerHTML = adminShell('callbacks', { bn: 'Agsoft কলব্যাক', en: 'Agsoft Callbacks' }, content);
+  bindShell();
+}
+
 /* ------------------------------ settings ------------------------------ */
 async function renderSettings() {
   const d = (await api('/admin/settings')).data;
@@ -1023,6 +1053,11 @@ async function renderSettings() {
             <button class="btn btn-cyan btn-sm" id="syncSettingsBtn">🔄 Sync games from Agsoft</button>
             <button class="btn btn-danger btn-sm" id="resetDemoBtn" ${isSuper() ? '' : 'disabled title="Super admin only"'}>♻️ ডেমো ডেটা রিসেট</button>
           </div>
+        </div>
+        <div class="card">
+          <div class="panel-head"><h3>🔗 Agsoft Single-Wallet Callback URLs</h3><span class="badge badge-violet">${d.callbackUrls?.secretConfigured ? 'secret required' : 'open'}</span></div>
+          <div class="mono small" style="line-height:1.9;word-break:break-all">${(d.callbackUrls?.urls || []).map((u) => `<div><span class="badge">${esc(u.method)}</span> ${esc(u.url)}</div>`).join('')}</div>
+          <p class="muted small mt-1" style="margin-bottom:0">এগুলো Agsoft-এর merchant configuration-এ দিন (বিস্তারিত: <a href="#/callbacks" style="color:var(--violet-2)">Agsoft Callbacks</a>)। Base URL <span class="mono">PUBLIC_BASE_URL</span> থেকে নেওয়া হয়েছে, না থাকলে request host।</p>
         </div>
       </div>
     </div>
@@ -1519,7 +1554,7 @@ function parseHash() {
   const raw = (location.hash || '#/dashboard').replace(/^#\/?/, '');
   const seg = raw.split('?')[0].split('/').filter(Boolean);
   const key = seg[0] || 'dashboard';
-  return ['login', 'dashboard', 'ggr', 'deposits', 'withdrawals', 'payments', 'players', 'transactions', 'approvals', 'games', 'promotions', 'announcements', 'reports', 'audit', 'settings'].includes(key) ? key : 'dashboard';
+  return ['login', 'dashboard', 'ggr', 'deposits', 'withdrawals', 'payments', 'players', 'transactions', 'callbacks', 'approvals', 'games', 'promotions', 'announcements', 'reports', 'audit', 'settings'].includes(key) ? key : 'dashboard';
 }
 function navigate(hash) { if (location.hash === hash) render(); else location.hash = hash; }
 function forceLogout() {
@@ -1546,6 +1581,7 @@ async function render() {
     if (section === 'payments') return await renderPaymentMethods();
     if (section === 'players') return await renderPlayers();
     if (section === 'transactions') return await renderTransactions();
+    if (section === 'callbacks') return await renderAgsoftCallbacks();
     if (section === 'approvals') return await renderApprovals();
     if (section === 'games') return await renderGames();
     if (section === 'promotions') return await renderPromotions();

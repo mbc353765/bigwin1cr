@@ -66,3 +66,10 @@ services:
         value: HmacSHA256
       - key: AGSOFT_TIMEOUT_MS
         value: "12000"
+      # Public base URL used to build the Agsoft single-wallet callback URLs shown in admin.
+      # Leave empty to derive from the request host (Render sets X-Forwarded-Proto=https).
+      - key: PUBLIC_BASE_URL
+        sync: false
+      # Optional shared secret for Agsoft wallet callbacks (header X-CALLBACK-SECRET or ?secret=).
+      - key: AGSOFT_CALLBACK_SECRET
+        sync: false

@@ -15,6 +15,7 @@ import * as agsoft from '../provider/agsoft.js';
 import * as store from './store.js';
 import { covers } from './covers.js';
 import { CATEGORIES, PROVIDERS, POPULAR_DEFAULT } from './seed.js';
+import { registerWalletCallbacks, callbackUrls } from './wallet-callbacks.js';
 
 const PORT = envNum('PORT', 3000);
 const PUBLIC_DIR = path.join(APP_ROOT, 'public');
@@ -707,6 +708,10 @@ app.get('/api/health', (req, res) => {
 });
 
 app.get('/api/meta', (req, res) => res.json({ ok: true, data: publicMeta() }));
+
+/* ---------------------- Agsoft single-wallet callbacks ---------------------- */
+// Server-to-server endpoints called by Agsoft (no session auth). Registered before static/SPA fallback.
+registerWalletCallbacks(app);
 
 /* ------------------------------- auth ------------------------------- */
 
@@ -1717,6 +1722,7 @@ app.get('/api/admin/settings', requireAdmin, (req, res) => {
       syncIntervalMs: SYNC_INTERVAL_MS,
       catalogSource: s.meta?.catalogSource || 'demo',
       storeFile: 'data/store.json',
+      callbackUrls: callbackUrls(req),
       audit: s.audit.slice(0, 12),
     },
   });
@@ -1960,6 +1966,20 @@ app.get('/api/admin/search', requireAdmin, (req, res) => {
   const transactions = s.transactions.filter((t) => `${t.id} ${t.ref || ''} ${t.playerId} ${t.method || ''}`.toLowerCase().includes(q)).slice(0, 8).map(withPlayer);
   const games = s.games.filter((g) => `${g.id} ${g.code} ${g.name} ${g.provider}`.toLowerCase().includes(q)).slice(0, 6).map(gamePublic);
   res.json({ ok: true, data: { players, transactions, games } });
+});
+
+app.get('/api/admin/agsoft-callbacks', requireAdmin, (req, res) => {
+  const s = store.getState();
+  const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 50, 1), 200);
+  res.json({
+    ok: true,
+    data: {
+      callbacks: (s.agsoftCallbacks || []).slice(0, limit),
+      total: (s.agsoftCallbacks || []).length,
+      processedCount: Object.keys(s.agsoftTxn || {}).length,
+      urls: callbackUrls(req),
+    },
+  });
 });
 
 app.get('/api/admin/audit', requireAdmin, (req, res) => {

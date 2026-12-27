@@ -50,6 +50,9 @@ function normalize(s) {
   if (!Array.isArray(s.liveProviders)) s.liveProviders = [];
   if (!Array.isArray(s.liveCategories)) s.liveCategories = [];
   if (s.lastSync === undefined) s.lastSync = null;
+  // Agsoft single-wallet callbacks: processed transaction map (idempotency) + recent callback log.
+  if (!s.agsoftTxn || typeof s.agsoftTxn !== 'object' || Array.isArray(s.agsoftTxn)) s.agsoftTxn = {};
+  if (!Array.isArray(s.agsoftCallbacks)) s.agsoftCallbacks = [];
   // Per-player limits, notes and tags (added later; defaults keep older stores working).
   for (const p of s.players) {
     if (!p.limits || typeof p.limits !== 'object') {
