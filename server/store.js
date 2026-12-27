@@ -5,6 +5,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import crypto from 'node:crypto';
 import { APP_ROOT, envBool, envNum } from './env.js';
 import { buildSeed, buildGames, POPULAR_DEFAULT } from './seed.js';
