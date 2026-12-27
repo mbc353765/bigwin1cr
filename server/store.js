@@ -10,27 +10,35 @@ import { APP_ROOT, envBool, envNum } from './env.js';
 import { buildSeed, buildGames, POPULAR_DEFAULT } from './seed.js';
 import * as agsoft from '../provider/agsoft.js';
 import { ensureVip } from './vip.js';
+import { ensureBonusState } from './bonuses.js';
 
-const DATA_DIR = path.join(APP_ROOT, 'data');
-const STORE_FILE = path.join(DATA_DIR, 'store.json');
+// AGSOFT_DATA_DIR lets tests / fresh verification runs use an isolated store directory.
+function dataDir() {
+  return process.env.AGSOFT_DATA_DIR ? path.resolve(process.env.AGSOFT_DATA_DIR) : path.join(APP_ROOT, 'data');
+}
+function storeFile() {
+  return path.join(dataDir(), 'store.json');
+}
 const SESSION_TTL_MS = 7 * 24 * 3600 * 1000;
 
 let state = null;
 
 function ensureDir() {
-  if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
+  const dir = dataDir();
+  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
 }
 
 function writeStore(obj) {
   ensureDir();
   const json = JSON.stringify(obj, null, 2);
-  const tmp = STORE_FILE + '.tmp';
+  const file = storeFile();
+  const tmp = file + '.tmp';
   fs.writeFileSync(tmp, json, 'utf8');
   try {
-    fs.renameSync(tmp, STORE_FILE);
+    fs.renameSync(tmp, file);
   } catch {
     // Some network mounts do not support rename-over-existing; fall back to a direct write.
-    fs.writeFileSync(STORE_FILE, json, 'utf8');
+    fs.writeFileSync(file, json, 'utf8');
     try { fs.unlinkSync(tmp); } catch { /* ignore */ }
   }
 }
@@ -118,20 +126,23 @@ function normalize(s) {
   }
   // VIP config + claim state (LV666-style levels & tasks).
   if (ensureVip(s)) s.meta.migrated = true;
+  // LV666-style bonus programs + grants/referrals/sign-in state (defaults merged, old stores migrated).
+  ensureBonusState(s);
   return s;
 }
 
 export function initStore() {
   ensureDir();
   let loaded = null;
-  if (fs.existsSync(STORE_FILE)) {
+  const file = storeFile();
+  if (fs.existsSync(file)) {
     try {
-      loaded = JSON.parse(fs.readFileSync(STORE_FILE, 'utf8'));
+      loaded = JSON.parse(fs.readFileSync(file, 'utf8'));
     } catch (err) {
       // Corrupt store: keep a backup copy and reseed rather than crashing.
       try {
-        const backup = STORE_FILE.replace(/\.json$/, '.corrupt-' + Date.now() + '.json');
-        fs.copyFileSync(STORE_FILE, backup);
+        const backup = file.replace(/\.json$/, '.corrupt-' + Date.now() + '.json');
+        fs.copyFileSync(file, backup);
       } catch { /* ignore */ }
       console.warn('[store] store.json could not be parsed, reseeding demo data:', err.message);
     }
@@ -139,9 +150,9 @@ export function initStore() {
   if (!loaded || !loaded.players || !loaded.games) {
     loaded = buildSeed(new Date());
     writeStore(loaded);
-    console.log('[store] seeded demo dataset ->', STORE_FILE);
+    console.log('[store] seeded demo dataset ->', file);
   } else {
-    console.log('[store] loaded', STORE_FILE);
+    console.log('[store] loaded', file);
   }
   state = normalize(loaded);
   agsoft.setNode(state.settings.node);
@@ -213,5 +224,5 @@ function pruneSessions() {
 }
 
 export function storeFilePath() {
-  return STORE_FILE;
+  return storeFile();
 }

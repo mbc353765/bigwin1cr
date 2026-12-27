@@ -1,5 +1,6 @@
 /* BigWin1CR — player-facing SPA (vanilla JS, hash router) */
 import { renderPayPage } from './pay.js';
+import { renderBonuses } from './bonuses.js';
 import { bwShell, bwCard, bindCards, renderHomeLobby, initHome, paintBalance, recordRecent, providerLogoCode } from './home.js';
 import { renderVipPage, initVipBadge, refreshVipBadge } from './vip.js';
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -113,7 +114,7 @@ function parseHash() {
   if (!seg.length) return { name: 'lobby', query };
   if (seg[0] === 'game' && seg[1]) return { name: 'game', id: seg[1] };
   if (seg[0] === 'provider' && seg[1]) return { name: 'provider', slug: seg[1].toLowerCase() };
-  if (['login', 'lobby', 'wallet', 'history', 'profile', 'promotions', 'deposit', 'withdraw', 'records', 'vip'].includes(seg[0])) return { name: seg[0], query };
+  if (['login', 'lobby', 'wallet', 'history', 'profile', 'promotions', 'bonuses', 'deposit', 'withdraw', 'records', 'vip'].includes(seg[0])) return { name: seg[0], query };
   return { name: 'lobby' };
 }
 
@@ -129,7 +130,19 @@ async function loadMeta() {
   try { const r = await api('/meta'); state.meta = r.data; } catch (e) { console.warn('meta failed', e); }
 }
 
+/* Referral capture: /?ref=CODE (or #/login?ref=CODE) is stored and sent with login. */
+function captureRefFromUrl() {
+  try {
+    const qs = new URLSearchParams(location.search);
+    let ref = qs.get('ref');
+    if (!ref && location.hash.includes('?')) ref = new URLSearchParams(location.hash.split('?')[1]).get('ref');
+    if (ref) localStorage.setItem('ag_ref', String(ref).trim().slice(0, 24));
+  } catch { /* ignore */ }
+}
+const getRef = () => { try { return localStorage.getItem('ag_ref') || ''; } catch { return ''; } };
+
 async function boot() {
+  captureRefFromUrl();
   await loadMeta();
   if (state.token) {
     try {
@@ -217,8 +230,8 @@ function renderLogin() {
     e.preventDefault();
     const fd = new FormData(e.target);
     const body = tab === 'merchant'
-      ? { mode: 'merchant', username: fd.get('username') || '', password: fd.get('password') || '' }
-      : { mode: 'apikey', merchantCode: fd.get('merchantCode') || '', apiKey: fd.get('apiKey') || '' };
+      ? { mode: 'merchant', username: fd.get('username') || '', password: fd.get('password') || '', ref: getRef() || undefined }
+      : { mode: 'apikey', merchantCode: fd.get('merchantCode') || '', apiKey: fd.get('apiKey') || '', ref: getRef() || undefined };
     const btn = $('#loginSubmit');
     btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> যাচাই হচ্ছে…';
     try {
@@ -235,7 +248,7 @@ function renderLogin() {
 
   $('#demoLogin').addEventListener('click', async () => {
     try {
-      const r = await api('/auth/login', { method: 'POST', body: { mode: 'demo' } });
+      const r = await api('/auth/login', { method: 'POST', body: { mode: 'demo', ref: getRef() || undefined } });
       state.token = r.token; localStorage.setItem('ag_token', r.token);
       state.user = r.user;
       toast('ডেমো লগইন সফল — এখন আপনি ' + r.user.name, 'success');
@@ -1127,6 +1140,7 @@ async function render() {
     if (route.name === 'history') return await renderHistory();
     if (route.name === 'profile') return await renderProfile();
     if (route.name === 'promotions') return await renderPromotions();
+    if (route.name === 'bonuses') return await renderBonuses(bonusCtx);
     if (route.name === 'vip') return await renderVipPage(vipCtx);
     if (['deposit', 'withdraw', 'records'].includes(route.name)) return await renderPayPage(route.name, { shell, state, api, toast, modal, esc, fmtMoney, fmtNum, fmtDate, navigate, updateBalanceChip, query: route.query || {} });
     return await renderLobby();
@@ -1146,6 +1160,12 @@ async function render() {
     $('#view').innerHTML = `<div class="empty-state"><div class="big">⚠️</div><b>কিছু ভুল হয়েছে</b>${esc(e.message || '')}</div>`;
   }
 }
+
+/* ------------------------------ bonuses context ------------------------------ */
+const bonusCtx = {
+  state, api, toast, modal, esc, fmtMoney, fmtNum, fmtDate, navigate, updateBalanceChip,
+  shell: (active, content) => shell(active, content),
+};
 
 /* ------------------------------ home context (shared with home.js) ------------------------------ */
 const homeCtx = {

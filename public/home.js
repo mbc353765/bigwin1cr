@@ -141,6 +141,7 @@ async function refreshBalance(ctx, { silent = false } = {}) {
 const TOP_NAV = [
   { hash: '#/wallet', label: 'Wallet', key: 'wallet' },
   { hash: '#/history', label: 'History', key: 'history' },
+  { hash: '#/bonuses', label: 'Bonuses', key: 'bonuses' },
   { hash: '#/promotions', label: 'Promos', key: 'promotions' },
   { hash: '#/profile', label: 'Profile', key: 'profile' },
 ];
@@ -154,6 +155,7 @@ export function bwShell(ctx, active, content) {
   const hidden = isHidden();
   const navItems = [
     { key: 'menu', icon: '☰', label: 'Menu', attrs: 'data-bw-open="menu"' },
+    { key: 'bonuses', icon: '💰', label: 'Bonus', attrs: 'href="#/bonuses"' },
     { key: 'promotions', icon: '🎁', label: 'Promotion', attrs: 'href="#/promotions"' },
     { key: 'deposit', icon: '＋', label: 'Deposit', attrs: 'data-bw-open="deposit"', cls: 'bw-nav-deposit' },
     { key: 'agent', icon: '🎧', label: 'Agent', attrs: 'data-bw-open="agent"' },
@@ -761,6 +763,8 @@ const sheetHead = (title, sub, demo = true) => `<div class="bw-sheet-grip" aria-
   <button class="bw-sheet-close" type="button" aria-label="Close">✕</button></div>`;
 
 function inviteCodeFor(state) {
+  // Prefer the server-derived referral code (matches /api/bonuses referral engine).
+  if (state?.user?.referralCode) return state.user.referralCode;
   let code = null;
   try { code = localStorage.getItem('ag_invite_code'); } catch { /* ignore */ }
   if (!code) {
@@ -803,6 +807,7 @@ export function openSheet(ctx, kind) {
         <a class="bw-menu-item" href="#/lobby"><span class="mi">🎮</span>Lobby</a>
         <a class="bw-menu-item" href="#/wallet"><span class="mi">👛</span>Wallet</a>
         <a class="bw-menu-item" href="#/history"><span class="mi">📜</span>History</a>
+        <a class="bw-menu-item" href="#/bonuses"><span class="mi">💰</span>Bonuses</a>
         <a class="bw-menu-item" href="#/promotions"><span class="mi">🎁</span>Promotions</a>
         <a class="bw-menu-item" href="#/profile"><span class="mi">👤</span>Profile</a>
         <button class="bw-menu-item" type="button" data-bw-open="providers"><span class="mi">🏢</span>Providers</button>
@@ -856,6 +861,7 @@ export function openSheet(ctx, kind) {
       </div>
       <div class="bw-channel-list">
         <button class="bw-channel" type="button" data-bw-open="support"><span class="ch-ico">🎧</span><span class="ch-txt"><b>এজেন্ট সাপোর্ট 24/7</b><small>লাইভ চ্যাট ও সহায়তা (ডেমো)</small></span><span class="ch-arrow">›</span></button>
+        <a class="bw-channel" href="#/bonuses"><span class="ch-ico">💰</span><span class="ch-txt"><b>বোনাস ও রেফারেল</b><small>প্রথম ডিপোজিট, সাইন-ইন ও রেফারেল রিওয়ার্ড</small></span><span class="ch-arrow">›</span></a>
         <a class="bw-channel" href="#/promotions"><span class="ch-ico">🎁</span><span class="ch-txt"><b>প্রমোশন ও অফার</b><small>চলমান ডেমো বোনাস দেখুন</small></span><span class="ch-arrow">›</span></a>
         <a class="bw-channel" href="#/wallet"><span class="ch-ico">👛</span><span class="ch-txt"><b>ওয়ালেট</b><small>ব্যালেন্স, ডিপোজিট ও উইথড্র</small></span><span class="ch-arrow">›</span></a>
       </div>

@@ -5,6 +5,8 @@
  */
 import { spawn } from 'node:child_process';
 import path from 'node:path';
+import fs from 'node:fs';
+import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { loadEnv } from '../server/env.js';
 
@@ -35,6 +37,20 @@ async function stopServer(child) {
   if (!child) return;
   child.kill('SIGTERM');
   await new Promise((r) => { child.once('exit', r); setTimeout(() => { try { child.kill('SIGKILL'); } catch { /* ignore */ } r(); }, 1500); });
+}
+
+async function startBonusServer(port, dataDir) {
+  const child = spawn(process.execPath, ['server/index.js'], {
+    cwd: ROOT,
+    env: { ...process.env, PORT: String(port), DEMO_MODE: 'true', AGSOFT_DATA_DIR: dataDir },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let out = '';
+  child.stdout.on('data', (d) => { out += d; });
+  child.stderr.on('data', (d) => { out += d; });
+  for (let i = 0; i < 150 && !out.includes('running at'); i++) await new Promise((r) => setTimeout(r, 100));
+  if (!out.includes('running at')) throw new Error('bonus test server failed to start: ' + out);
+  return child;
 }
 
 let server;
@@ -559,7 +575,9 @@ try {
   r = await call('/api/payments/deposit', { method: 'POST', token: p4Token, body: { methodId: 'bkash', amount: 100 } });
   check('payment deposit below method min → 400', r.status === 400, `HTTP ${r.status}`);
   r = await call('/api/admin/transactions/' + depPay.id + '/approve', { method: 'POST', token: aToken2, body: {} });
-  check('admin approve payment deposit credits amount + bonus', r.status === 200 && Math.abs(r.json.data.playerBalance - (p4BalBeforePay + 1062.5)) < 0.001, `balance=${r.json?.data?.playerBalance}`);
+  // Deposit approval now also applies the structured LV666-style bonus programs (reload + daily) on top of the method bonus.
+  const structuredForDep = (r.json?.data?.bonusGrants || []).reduce((a, g) => a + (Number(g.amount) || 0), 0);
+  check('admin approve payment deposit credits amount + bonus (+ structured bonuses)', r.status === 200 && Math.abs(r.json.data.playerBalance - (p4BalBeforePay + 1062.5 + structuredForDep)) < 0.001, `balance=${r.json?.data?.playerBalance} method=+1062.5 structured=+${structuredForDep}`);
   r = await call('/api/admin/transactions/' + depPay.id, { token: aToken2 });
   check('approved payment deposit has timeline', r.status === 200 && r.json.data.transaction.status === 'completed' && r.json.data.timeline.length >= 2);
 
@@ -682,6 +700,198 @@ try {
   check('GET /api/admin/vip/claims lists recent claims with player info', r.status === 200 && r.json.data.claims.some((c) => c.id === taskClaimId) && r.json.data.claims.every((c) => Boolean(c.playerName) && Boolean(c.playerUsername) && typeof c.amount === 'number'), `${r.json?.data?.total} claims`);
   r = await call('/api/admin/vip', { token: pToken });
   check('player token on GET /api/admin/vip → 403', r.status === 403, `HTTP ${r.status}`);
+
+  console.log('\n[18] LV666-style bonuses engine (isolated fresh store)');
+  const bonusDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bw-bonus-test-'));
+  const BONUS_PORT = 3213;
+  const BONUS_BASE = `http://127.0.0.1:${BONUS_PORT}`;
+  async function bcall(pathname, { method = 'GET', body, token, raw = false } = {}) {
+    const headers = {};
+    if (body !== undefined) headers['Content-Type'] = 'application/json';
+    if (token) headers.Authorization = 'Bearer ' + token;
+    const res = await fetch(BONUS_BASE + pathname, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined });
+    if (raw) return res;
+    let json = null; try { json = await res.json(); } catch { /* ignore */ }
+    return { status: res.status, json };
+  }
+  let bServer = null;
+  try {
+    bServer = await startBonusServer(BONUS_PORT, bonusDir);
+
+    for (const [p, type] of [['/bonuses.js', 'text/javascript'], ['/bonuses.css', 'text/css'], ['/admin-bonuses.js', 'text/javascript']]) {
+      const st = await bcall(p, { raw: true });
+      check(`GET ${p} (static asset)`, st.status === 200 && (st.headers.get('content-type') || '').includes(type), `HTTP ${st.status}`);
+    }
+
+    r = await bcall('/api/admin/login', { method: 'POST', body: { password: process.env.ADMIN_PASSWORD || 'admin123' } });
+    const bAdmin = r.json?.token;
+    check('bonus server admin login', r.status === 200 && Boolean(bAdmin));
+
+    r = await bcall('/api/admin/bonuses', { token: bAdmin });
+    const bPrograms = r.json?.data?.config?.programs || [];
+    const bProg = (id) => bPrograms.find((p) => p.id === id) || {};
+    check('GET /api/admin/bonuses returns 5 default programs', r.status === 200 && bPrograms.length === 5 && ['first_deposit', 'deposit', 'daily_deposit', 'referral', 'signin'].every((id) => bPrograms.some((p) => p.id === id)));
+    check('default first_deposit program = 100% / cap 10000 / min 200 / 15x / 30d', bProg('first_deposit').percent === 100 && bProg('first_deposit').max === 10000 && bProg('first_deposit').minDeposit === 200 && bProg('first_deposit').turnoverX === 15 && bProg('first_deposit').validDays === 30 && bProg('first_deposit').enabled === true);
+    check('default deposit (reload) program = 30% / cap 5000 / min 200 / 12x / 7d', bProg('deposit').percent === 30 && bProg('deposit').max === 5000 && bProg('deposit').minDeposit === 200 && bProg('deposit').turnoverX === 12 && bProg('deposit').validDays === 7);
+    check('default daily_deposit program = 50% / cap 8000 / 20x / oncePerDay', bProg('daily_deposit').percent === 50 && bProg('daily_deposit').max === 8000 && bProg('daily_deposit').turnoverX === 20 && bProg('daily_deposit').oncePerDay === true);
+    check('default referral program = 300 / min friend deposit 500 / 5x / 14d', bProg('referral').reward === 300 && bProg('referral').minFriendDeposit === 500 && bProg('referral').turnoverX === 5 && bProg('referral').validDays === 14);
+    check('default signin rewards = [10,20,30,50,75,100,150]', JSON.stringify(bProg('signin').rewards) === JSON.stringify([10, 20, 30, 50, 75, 100, 150]) && bProg('signin').streakReset === true);
+
+    // ---- sign-in: seeded streak (p001 claimed yesterday) + fresh claim + duplicate
+    const p1 = (await bcall('/api/auth/login', { method: 'POST', body: { mode: 'demo', playerId: 'p001' } })).json;
+    const bP1 = p1.token;
+    r = await bcall('/api/bonuses', { token: bP1 });
+    check('GET /api/bonuses (player) returns config, grants, signin & referral state', r.status === 200 && r.json?.data?.programs?.length === 5 && Array.isArray(r.json.data.grants) && Boolean(r.json.data.signin) && Boolean(r.json.data.referral) && typeof r.json.data.eligibility === 'object');
+    const seededSignin = r.json.data.signin;
+    check('seeded streak: p001 claimed day 1 yesterday → today is day 2 (৳20)', seededSignin.streak === 1 && seededSignin.todayDay === 2 && seededSignin.todayReward === 20 && seededSignin.claimedToday === false, `streak=${seededSignin.streak} day=${seededSignin.todayDay} reward=${seededSignin.todayReward}`);
+    const p1BalBefore = r.json.data.grants.length ? (await bcall('/api/auth/me', { token: bP1 })).json.user.balance : 0;
+    r = await bcall('/api/bonuses/signin', { method: 'POST', token: bP1, body: {} });
+    check('POST /api/bonuses/signin claims day 2 reward (৳20) and advances streak to 2', r.status === 200 && r.json?.data?.claim?.reward === 20 && r.json.data.claim.day === 2 && r.json.data.claim.streak === 2 && r.json.data.signin.claimedToday === true && r.json.data.balance === Math.round((p1BalBefore + 20) * 100) / 100, `reward=${r.json?.data?.claim?.reward} balance=${r.json?.data?.balance}`);
+    const p1BalAfter = r.json.data.balance;
+    r = await bcall('/api/bonuses/signin', { method: 'POST', token: bP1, body: {} });
+    check('duplicate sign-in same day → 409 already_claimed_today, no extra credit', r.status === 409 && r.json?.error === 'already_claimed_today' && (await bcall('/api/auth/me', { token: bP1 })).json.user.balance === p1BalAfter, `HTTP ${r.status}`);
+    r = await bcall('/api/bonuses/claim', { method: 'POST', token: bP1, body: { program: 'signin' } });
+    check('POST /api/bonuses/claim signin after claim → 409', r.status === 409 && r.json?.error === 'already_claimed_today');
+
+    // fresh player p002: day 1 claim
+    const p2 = (await bcall('/api/auth/login', { method: 'POST', body: { mode: 'demo', playerId: 'p002' } })).json;
+    const bP2 = p2.token;
+    const p2Bal0 = p2.user.balance;
+    r = await bcall('/api/bonuses/signin', { method: 'POST', token: bP2, body: {} });
+    check('fresh player sign-in day 1 → ৳10, streak 1', r.status === 200 && r.json?.data?.claim?.reward === 10 && r.json.data.claim.day === 1 && r.json.data.claim.streak === 1 && r.json.data.balance === Math.round((p2Bal0 + 10) * 100) / 100);
+
+    // ---- referral redeem
+    r = await bcall('/api/bonuses/referral', { token: bP2 });
+    const p2Code = r.json?.data?.code;
+    check('GET /api/bonuses/referral returns code + link + empty friends', r.status === 200 && p2Code === 'BWP002' && r.json.data.link === '/?ref=BWP002' && Array.isArray(r.json.data.friends) && r.json.data.friends.length === 0, `code=${p2Code}`);
+    r = await bcall('/api/bonuses/referral/redeem', { method: 'POST', token: bP2, body: { code: p2Code } });
+    check('self referral redeem → 400 self_referral', r.status === 400 && r.json?.error === 'self_referral');
+    const p3 = (await bcall('/api/auth/login', { method: 'POST', body: { mode: 'demo', playerId: 'p003' } })).json;
+    const bP3 = p3.token;
+    r = await bcall('/api/bonuses/referral/redeem', { method: 'POST', token: bP3, body: { code: 'NOPE999' } });
+    check('invalid referral code → 404 invalid_code', r.status === 404 && r.json?.error === 'invalid_code');
+    r = await bcall('/api/admin/players/p006/block', { method: 'POST', token: bAdmin, body: { blocked: false } });
+    check('unblock p006 for first-deposit / referral test', r.status === 200 && r.json?.data?.status === 'active');
+    const p6 = (await bcall('/api/auth/login', { method: 'POST', body: { mode: 'demo', playerId: 'p006' } })).json;
+    const bP6 = p6.token;
+    const p6Bal0 = p6.user.balance;
+    r = await bcall('/api/bonuses/referral/redeem', { method: 'POST', token: bP6, body: { code: p2Code } });
+    check('p006 redeem referral code → linked as joined', r.status === 200 && r.json?.data?.referral?.status === 'joined' && r.json.data.referral.referrerId === 'p002');
+    r = await bcall('/api/bonuses/referral/redeem', { method: 'POST', token: bP6, body: { code: p2Code } });
+    check('duplicate referral redeem → 409 already_referred', r.status === 409 && r.json?.error === 'already_referred');
+    r = await bcall('/api/bonuses', { token: bP6 });
+    check('p006 bonus view: first deposit eligible, no prior grants', r.json?.data?.eligibility?.first_deposit?.eligible === true && r.json.data.grants.length === 0);
+
+    // ---- first deposit approval: first_deposit + daily_deposit + referral reward
+    r = await bcall('/api/payments/deposit', { method: 'POST', token: bP6, body: { methodId: 'bkash', amount: 600, senderNumber: '01711-000000' } });
+    const bDep1 = r.json?.data?.transaction;
+    check('p006 first deposit request 600 BDT pending', r.status === 200 && bDep1?.status === 'pending' && bDep1.amount === 600);
+    r = await bcall('/api/admin/transactions/' + bDep1.id + '/approve', { method: 'POST', token: bAdmin, body: {} });
+    const g1 = r.json?.data?.bonusGrants || [];
+    const g1First = g1.find((g) => g.program === 'first_deposit');
+    const g1Daily = g1.find((g) => g.program === 'daily_deposit');
+    const g1Net = Number(bDep1.netAmount); // amount + method bonusPercent - method feePercent snapshot
+    check('first deposit approval grants first_deposit 100% (৳600, 15x = ৳9000 turnover)', Boolean(g1First) && g1First.amount === 600 && g1First.turnoverRequired === 9000 && g1First.status === 'active', JSON.stringify(g1First && { amount: g1First.amount, req: g1First.turnoverRequired }));
+    check('first deposit approval also grants daily_deposit 50% (৳300, 20x = ৳6000 turnover)', Boolean(g1Daily) && g1Daily.amount === 300 && g1Daily.turnoverRequired === 6000, JSON.stringify(g1Daily && { amount: g1Daily.amount, req: g1Daily.turnoverRequired }));
+    check('first deposit credits net amount + first ৳600 + daily ৳300', Math.abs(r.json.data.playerBalance - (p6Bal0 + g1Net + 600 + 300)) < 0.001, `balance=${r.json?.data?.playerBalance} expected=${p6Bal0 + g1Net + 900} (net=${g1Net})`);
+    check('referral reward triggered for referrer p002 on qualifying first deposit ≥ ৳500', r.json?.data?.referralReward?.program === 'referral' && r.json.data.referralReward.amount === 300 && r.json.data.referralReward.referrerId === 'p002' && r.json.data.referralReward.turnoverRequired === 1500, JSON.stringify(r.json?.data?.referralReward && { amount: r.json.data.referralReward.amount, req: r.json.data.referralReward.turnoverRequired }));
+    r = await bcall('/api/bonuses/referral', { token: bP2 });
+    const p6Friend = (r.json?.data?.friends || []).find((f) => f.playerId === 'p006');
+    check('referrer p002 sees p006 as rewarded + total earned ৳300', p6Friend?.status === 'rewarded' && p6Friend.rewardAmount === 300 && r.json.data.totalEarned === 300, JSON.stringify(p6Friend && { status: p6Friend.status, reward: p6Friend.rewardAmount }));
+    r = await bcall('/api/auth/me', { token: bP2 });
+    check('referrer p002 balance credited ৳300 (10 signin + 300 referral vs start)', Math.abs(r.json.user.balance - (p2Bal0 + 10 + 300)) < 0.001, `balance=${r.json?.user?.balance}`);
+    r = await bcall('/api/wallet?type=bonus', { token: bP6 });
+    const bonusTxns6 = (r.json?.data?.transactions || []).filter((t) => t.type === 'bonus');
+    check('bonus credits recorded as type bonus transactions with clear notes', bonusTxns6.length >= 3 && bonusTxns6.some((t) => /First Deposit Bonus 100%/.test(t.note || '')) && bonusTxns6.some((t) => /Daily Deposit Bonus 50%/.test(t.note || '')), bonusTxns6.map((t) => t.note).slice(0, 3).join(' | '));
+
+    // ---- second deposit same day: reload only (no daily, no referral)
+    r = await bcall('/api/payments/deposit', { method: 'POST', token: bP6, body: { methodId: 'bkash', amount: 1000, senderNumber: '01711-000000' } });
+    const bDep2 = r.json?.data?.transaction;
+    r = await bcall('/api/admin/transactions/' + bDep2.id + '/approve', { method: 'POST', token: bAdmin, body: {} });
+    const g2 = r.json?.data?.bonusGrants || [];
+    const g2Reload = g2.find((g) => g.program === 'deposit');
+    check('second deposit same day grants reload (deposit) 30% = ৳300, 12x = ৳3600 turnover', g2.length === 1 && Boolean(g2Reload) && g2Reload.amount === 300 && g2Reload.turnoverRequired === 3600, g2.map((g) => `${g.program}:${g.amount}`).join(','));
+    check('second deposit same day: no first_deposit, no daily_deposit, no referral reward', !g2.some((g) => g.program === 'first_deposit' || g.program === 'daily_deposit') && !r.json?.data?.referralReward);
+    r = await bcall('/api/bonuses/referral', { token: bP2 });
+    check('referrer p002 still has only one rewarded referral for p006', r.json.data.friends.filter((f) => f.status === 'rewarded').length === 1);
+
+    // ---- minFriendDeposit gate: p004 deposits 300 (< 500) then 600 (>= 500)
+    const p4 = (await bcall('/api/auth/login', { method: 'POST', body: { mode: 'demo', playerId: 'p004' } })).json;
+    const bP4 = p4.token;
+    await bcall('/api/bonuses/referral/redeem', { method: 'POST', token: bP4, body: { code: p2Code } });
+    let dep4 = (await bcall('/api/payments/deposit', { method: 'POST', token: bP4, body: { methodId: 'bkash', amount: 300, senderNumber: '01711-000000' } })).json.data.transaction;
+    r = await bcall('/api/admin/transactions/' + dep4.id + '/approve', { method: 'POST', token: bAdmin, body: {} });
+    check('referred friend deposit ৳300 (< ৳500 min) does not reward referrer', !r.json?.data?.referralReward);
+    r = await bcall('/api/bonuses/referral', { token: bP2 });
+    check('p004 referral stays joined after sub-threshold deposit', r.json.data.friends.find((f) => f.playerId === 'p004')?.status === 'joined');
+    dep4 = (await bcall('/api/payments/deposit', { method: 'POST', token: bP4, body: { methodId: 'bkash', amount: 600, senderNumber: '01711-000000' } })).json.data.transaction;
+    r = await bcall('/api/admin/transactions/' + dep4.id + '/approve', { method: 'POST', token: bAdmin, body: {} });
+    check('referred friend deposit ৳600 (≥ ৳500) rewards referrer ৳300', r.json?.data?.referralReward?.program === 'referral' && r.json.data.referralReward.amount === 300 && r.json.data.referralReward.referrerId === 'p002');
+
+    // ---- turnover tracking from bets after the grant
+    r = await bcall('/api/demo/spin', { method: 'POST', token: bP6, body: { gameId: 'g014', betAmount: 100 } });
+    check('p006 demo spin ৳100 creates bet row', r.status === 200 && r.json?.data?.round?.betAmount === 100);
+    r = await bcall('/api/bonuses', { token: bP6 });
+    const g6 = r.json?.data?.grants || [];
+    const activeG6 = g6.filter((g) => g.status === 'active');
+    check('turnoverDone counts bets after grant (all active grants ≥ ৳100)', activeG6.length >= 3 && activeG6.every((g) => g.turnoverDone >= 100), activeG6.map((g) => `${g.program}:${g.turnoverDone}/${g.turnoverRequired}`).join(', '));
+
+    // ---- admin config update + validation
+    r = await bcall('/api/admin/bonuses', { method: 'PUT', token: bAdmin, body: { programs: [{ id: 'deposit', percent: 1500 }] } });
+    check('PUT /api/admin/bonuses rejects invalid percent → 400', r.status === 400 && r.json?.error === 'invalid_percent');
+    r = await bcall('/api/admin/bonuses', { method: 'PUT', token: bAdmin, body: { programs: [{ id: 'deposit', validDays: 0 }] } });
+    check('PUT /api/admin/bonuses rejects invalid validDays → 400', r.status === 400 && r.json?.error === 'invalid_validDays');
+    r = await bcall('/api/admin/bonuses', { method: 'PUT', token: bAdmin, body: { programs: [{ id: 'signin', rewards: [5, 'x'] }] } });
+    check('PUT /api/admin/bonuses rejects invalid signin rewards → 400', r.status === 400 && r.json?.error === 'invalid_rewards');
+    r = await bcall('/api/admin/bonuses', { method: 'PUT', token: bAdmin, body: { programs: [{ id: 'deposit', percent: 40, max: 6000, minDeposit: 300, turnoverX: 10, validDays: 10, enabled: true }] } });
+    const updDep = (r.json?.data?.config?.programs || []).find((p) => p.id === 'deposit');
+    check('PUT /api/admin/bonuses updates deposit program (40% / 6000 / min 300 / 10x / 10d)', r.status === 200 && updDep?.percent === 40 && updDep.max === 6000 && updDep.minDeposit === 300 && updDep.turnoverX === 10 && updDep.validDays === 10 && r.json.data.changed.includes('deposit'));
+    r = await bcall('/api/bonuses', { token: bP6 });
+    check('player GET /api/bonuses reflects updated config immediately', (r.json?.data?.programs || []).find((p) => p.id === 'deposit')?.percent === 40);
+    // third deposit uses the updated reload config: 40% of 1000 = 400, 10x = 4000 turnover
+    r = await bcall('/api/payments/deposit', { method: 'POST', token: bP6, body: { methodId: 'bkash', amount: 1000, senderNumber: '01711-000000' } });
+    const bDep3 = r.json?.data?.transaction;
+    r = await bcall('/api/admin/transactions/' + bDep3.id + '/approve', { method: 'POST', token: bAdmin, body: {} });
+    const g3 = (r.json?.data?.bonusGrants || []).find((g) => g.program === 'deposit');
+    check('new config applied to next deposit approval (৳400, ৳4000 turnover)', g3?.amount === 400 && g3.turnoverRequired === 4000, JSON.stringify(g3 && { amount: g3.amount, req: g3.turnoverRequired }));
+    r = await bcall('/api/admin/bonuses', { method: 'PUT', token: bAdmin, body: { programs: [{ id: 'deposit', percent: 30, max: 5000, minDeposit: 200, turnoverX: 12, validDays: 7, enabled: true }] } });
+    check('PUT /api/admin/bonuses restores deposit defaults', r.status === 200 && r.json.data.config.programs.find((p) => p.id === 'deposit').percent === 30);
+
+    // ---- manual admin grant
+    const p3Before = (await bcall('/api/auth/me', { token: bP3 })).json.user.balance;
+    r = await bcall('/api/admin/bonuses/grant', { method: 'POST', token: bAdmin, body: { playerId: 'p003', program: 'manual', amount: 100, note: 'support test' } });
+    check('POST /api/admin/bonuses/grant manual grant ৳100 to p003', r.status === 200 && r.json?.data?.grant?.program === 'manual' && r.json.data.grant.amount === 100 && Math.abs(r.json.data.playerBalance - (p3Before + 100)) < 0.001);
+    r = await bcall('/api/bonuses', { token: bP3 });
+    check('manual grant visible in player grants with note', r.json?.data?.grants?.some((g) => g.program === 'manual' && g.amount === 100 && /support test/.test(g.note || '')));
+    r = await bcall('/api/admin/bonuses/grant', { method: 'POST', token: bAdmin, body: { playerId: 'nope', program: 'manual', amount: 100 } });
+    check('manual grant unknown player → 404', r.status === 404 && r.json?.error === 'player_not_found');
+    r = await bcall('/api/admin/bonuses/grant', { method: 'POST', token: bAdmin, body: { playerId: 'p003', program: 'manual', amount: -5 } });
+    check('manual grant invalid amount → 400', r.status === 400 && r.json?.error === 'invalid_amount');
+    r = await bcall('/api/bonuses/claim', { method: 'POST', token: bP3, body: { program: 'deposit' } });
+    check('POST /api/bonuses/claim non-manual program → 400 not_claimable', r.status === 400 && r.json?.error === 'not_claimable');
+
+    // ---- admin stats
+    r = await bcall('/api/admin/bonuses', { token: bAdmin });
+    const bStats = r.json?.data?.stats || {};
+    const p2Top = (bStats.topReferrers || []).find((x) => x.playerId === 'p002');
+    check('GET /api/admin/bonuses stats: totals, active grants, top referrers, recent grants/claims', r.status === 200 && bStats.totalGrantedCount >= 8 && bStats.activeCount >= 3 && bStats.signinClaimsCount >= 3 && bStats.rewardedReferrals >= 2 && p2Top?.rewarded >= 2 && p2Top.totalReward >= 600 && bStats.recentGrants.length > 0 && bStats.recentSignins.length > 0 && bStats.recentReferralRewards.length >= 2, `grants=${bStats.totalGrantedCount} active=${bStats.activeCount} ref=${p2Top?.rewarded}/${p2Top?.totalReward}`);
+
+    // ---- referral capture at login (?ref=CODE body.ref)
+    const p7 = (await bcall('/api/auth/login', { method: 'POST', body: { mode: 'demo', playerId: 'p007', ref: p2Code } })).json;
+    check('login with ref code links player as referral', Boolean(p7?.referral) && p7.referral.code === p2Code && p7.referral.referrerId === 'p002');
+    r = await bcall('/api/bonuses', { token: p7.token });
+    check('referred player bonus view shows referredBy code', r.json?.data?.referral?.referredBy?.code === p2Code && r.json.data.referral.referredBy.status === 'joined');
+    r = await bcall('/api/bonuses', { token: bP6 });
+    check('p006 bonus view flags first_deposit as used after claim', r.json?.data?.eligibility?.first_deposit?.eligible === false && r.json.data.eligibility.first_deposit.reason === 'used');
+    r = await bcall('/api/bonuses', { token: bP6 });
+    check('p006 daily_deposit shows claimed_today once used', r.json?.data?.eligibility?.daily_deposit?.reason === 'claimed_today' && r.json.data.eligibility.daily_deposit.eligible === false);
+  } finally {
+    if (bServer) {
+      bServer.kill('SIGTERM');
+      await new Promise((resolve) => { bServer.once('exit', resolve); setTimeout(resolve, 1500); });
+    }
+    try { fs.rmSync(bonusDir, { recursive: true, force: true }); } catch { /* ignore */ }
+  }
 
   console.log(`\n══════════════════════════════════════════\n  PASSED: ${passed}   FAILED: ${failed}\n══════════════════════════════════════════`);
   if (failed) console.log('Failed checks:\n - ' + failures.join('\n - '));

@@ -1,4 +1,5 @@
 /* BigWin1CR Admin — merchant/admin panel SPA (vanilla JS, hash router) */
+import { renderAdminBonuses } from './admin-bonuses.js';
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 
@@ -168,6 +169,7 @@ const SECTIONS = [
   { key: 'transactions', label: 'সব ট্রানজেকশন', en: 'Transactions', icon: '🧾' },
   { key: 'callbacks', label: 'Agsoft কলব্যাক', en: 'Agsoft Callbacks', icon: '🔗' },
   { key: 'games', label: 'গেম ম্যানেজমেন্ট', en: 'Games', icon: '🎮' },
+  { key: 'bonuses', label: 'বোনাস', en: 'Bonuses', icon: '💰' },
   { key: 'promotions', label: 'প্রমোশন', en: 'Promotions', icon: '🎁' },
   { key: 'vip', label: 'VIP ম্যানেজমেন্ট', en: 'VIP', icon: '👑' },
   { key: 'announcements', label: 'ঘোষণা', en: 'Announcements', icon: '📣' },
@@ -1731,7 +1733,7 @@ function parseHash() {
   const raw = (location.hash || '#/dashboard').replace(/^#\/?/, '');
   const seg = raw.split('?')[0].split('/').filter(Boolean);
   const key = seg[0] || 'dashboard';
-  return ['login', 'dashboard', 'ggr', 'deposits', 'withdrawals', 'payments', 'players', 'transactions', 'callbacks', 'approvals', 'games', 'promotions', 'vip', 'announcements', 'reports', 'audit', 'settings'].includes(key) ? key : 'dashboard';
+  return ['login', 'dashboard', 'ggr', 'deposits', 'withdrawals', 'payments', 'players', 'transactions', 'callbacks', 'approvals', 'games', 'bonuses', 'promotions', 'vip', 'announcements', 'reports', 'audit', 'settings'].includes(key) ? key : 'dashboard';
 }
 function navigate(hash) { if (location.hash === hash) render(); else location.hash = hash; }
 function forceLogout() {
@@ -1761,6 +1763,7 @@ async function render() {
     if (section === 'callbacks') return await renderAgsoftCallbacks();
     if (section === 'approvals') return await renderApprovals();
     if (section === 'games') return await renderGames();
+    if (section === 'bonuses') return await renderAdminBonuses({ api, toast, esc, fmtMoney, fmtNum, fmtDate, render, adminShell, bindShell });
     if (section === 'promotions') return await renderPromotions();
     if (section === 'vip') return await renderVip();
     if (section === 'announcements') return await renderAnnouncements();

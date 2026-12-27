@@ -13,6 +13,7 @@ loadEnv();
 import { createApp, listen } from './httpkit.js';
 import * as agsoft from '../provider/agsoft.js';
 import * as store from './store.js';
+import * as bonuses from './bonuses.js';
 import { covers } from './covers.js';
 import { CATEGORIES, PROVIDERS, POPULAR_DEFAULT } from './seed.js';
 import { registerWalletCallbacks, callbackUrls } from './wallet-callbacks.js';
@@ -220,6 +221,7 @@ function publicPlayer(player) {
     id: player.id, name: player.name, username: player.username, phone: player.phone, email: player.email,
     balance: round2(player.balance), status: player.status, tier: player.tier, joinedAt: player.joinedAt,
     lastActiveAt: player.lastActiveAt, kyc: player.kyc, avatarHue: player.avatarHue, ...stats,
+    referralCode: bonuses.referralCodeFor(player),
   };
 }
 
@@ -719,6 +721,16 @@ registerVip(app, { requirePlayer, requireAdmin, store, addAudit: store.addAudit,
 
 /* ------------------------------- auth ------------------------------- */
 
+// Attach a referral code supplied at login (e.g. /?ref=BWP001) if the player has no referrer yet.
+function attachLoginReferral(s, player, ref) {
+  const code = String(ref || '').trim();
+  if (!code) return null;
+  const r = bonuses.linkReferral(s, player, code);
+  if (r.error) return null;
+  store.addAudit('system', 'referral_link', `${player.id} referred by ${r.referrer.id} (${r.link.code})`);
+  return { code: r.link.code, referrerId: r.referrer.id, referrerName: r.referrer.name, status: r.link.status };
+}
+
 app.post('/api/auth/login', (req, res) => {
   const ip = req.ip || 'local';
   if (throttled(ip)) return res.status(429).json({ ok: false, error: 'too_many_attempts', message: 'Too many login attempts. Try again in a few minutes.' });
@@ -731,9 +743,10 @@ app.post('/api/auth/login', (req, res) => {
     if (!target) return res.status(400).json({ ok: false, error: 'no_demo_player' });
     if (target.status === 'blocked') return res.status(403).json({ ok: false, error: 'player_blocked', message: 'Demo player is blocked' });
     clearThrottle(ip);
+    const referral = attachLoginReferral(s, target, req.body?.ref);
     const token = store.createSession({ role: 'player', playerId: target.id, label: 'demo' });
     setSessionCookie(res, token);
-    return res.json({ ok: true, token, role: 'player', user: publicPlayer(target), demo: true });
+    return res.json({ ok: true, token, role: 'player', user: publicPlayer(target), demo: true, referral });
   }
 
   if (mode === 'apikey') {
@@ -741,9 +754,10 @@ app.post('/api/auth/login', (req, res) => {
     if (!ok) return res.status(401).json({ ok: false, error: 'invalid_api_key', message: 'Invalid merchant code or API key' });
     clearThrottle(ip);
     const target = s.players.find((p) => p.id === (playerId || 'p001'));
+    const referral = attachLoginReferral(s, target, req.body?.ref);
     const token = store.createSession({ role: 'player', playerId: target.id, label: 'apikey' });
     setSessionCookie(res, token);
-    return res.json({ ok: true, token, role: 'player', user: publicPlayer(target), demo: false });
+    return res.json({ ok: true, token, role: 'player', user: publicPlayer(target), demo: false, referral });
   }
 
   // Default: merchant username + password (verified against env, never logged)
@@ -751,9 +765,10 @@ app.post('/api/auth/login', (req, res) => {
   if (!ok) return res.status(401).json({ ok: false, error: 'invalid_credentials', message: 'Invalid username or password' });
   clearThrottle(ip);
   const target = s.players.find((p) => p.id === (playerId || 'p001'));
+  const referral = attachLoginReferral(s, target, req.body?.ref);
   const token = store.createSession({ role: 'player', playerId: target.id, label: 'merchant' });
   setSessionCookie(res, token);
-  return res.json({ ok: true, token, role: 'player', user: publicPlayer(target), demo: false });
+  return res.json({ ok: true, token, role: 'player', user: publicPlayer(target), demo: false, referral });
 });
 
 app.post('/api/auth/logout', (req, res) => {
@@ -1117,6 +1132,60 @@ app.post('/api/promotions/:id/claim', requirePlayer, (req, res) => {
   res.json({ ok: true, data: { claim: { promoId: promo.id, amount: claimAmount }, balance: req.player.balance, demo: true } });
 });
 
+/* --------------------------- LV666-style bonuses --------------------------- */
+
+function bonusErrorMessage(code) {
+  return ({
+    already_claimed_today: 'আজকের সাইন-ইন বোনাস ইতিমধ্যে ক্লেইম করা হয়েছে / Already claimed today',
+    signin_disabled: 'সাইন-ইন বোনাস বর্তমানে বন্ধ / Sign-in bonus is disabled',
+    signin_not_configured: 'Sign-in rewards are not configured',
+    zero_reward: 'Today\'s reward is not configured',
+    already_referred: 'আপনি ইতিমধ্যে একজন রেফারারের সাথে যুক্ত / Already referred',
+    invalid_code: 'রেফারেল কোড সঠিক নয় / Invalid referral code',
+    self_referral: 'নিজের রেফারেল কোড ব্যবহার করা যাবে না / You cannot use your own referral code',
+    referral_disabled: 'রেফারেল প্রোগ্রাম বর্তমানে বন্ধ / Referral program is disabled',
+    referral_limit_reached: 'আজকের রেফারেল সীমা শেষ / Daily referral limit reached',
+    code_required: 'রেফারেল কোড দিন / Referral code required',
+    not_claimable: 'এই বোনাস ডিপোজিট অনুমোদনের সময় স্বয়ংক্রিয়ভাবে যোগ হয় / This bonus auto-applies on deposit approval',
+  })[code] || code;
+}
+
+function handleSigninClaim(req, res) {
+  const s = store.getState();
+  const r = bonuses.claimSignin(s, req.player, { actor: 'player:' + req.player.username, demo: DEMO_MODE });
+  if (r.error) return res.status(r.status || 400).json({ ok: false, error: r.error, message: bonusErrorMessage(r.error) });
+  store.addAudit('player:' + req.player.username, 'bonus_signin', `day ${r.claim.day} streak ${r.claim.streak} +${r.claim.reward} BDT`);
+  store.save();
+  res.json({ ok: true, data: { claim: r.claim, grant: r.grant, transaction: r.txn, balance: round2(req.player.balance), signin: r.signin, demo: DEMO_MODE } });
+}
+
+app.get('/api/bonuses', requirePlayer, (req, res) => {
+  const s = store.getState();
+  res.json({ ok: true, data: bonuses.playerBonusView(s, req.player) });
+});
+
+app.post('/api/bonuses/signin', requirePlayer, handleSigninClaim);
+
+app.get('/api/bonuses/referral', requirePlayer, (req, res) => {
+  const s = store.getState();
+  res.json({ ok: true, data: bonuses.referralView(s, req.player) });
+});
+
+app.post('/api/bonuses/referral/redeem', requirePlayer, (req, res) => {
+  const s = store.getState();
+  const r = bonuses.linkReferral(s, req.player, req.body?.code);
+  if (r.error) return res.status(r.error ? r.status || 400 : 400).json({ ok: false, error: r.error, message: bonusErrorMessage(r.error) });
+  store.addAudit('player:' + req.player.username, 'referral_redeem', `${req.player.id} -> referrer ${r.referrer.id}`);
+  store.save();
+  res.json({ ok: true, data: { referral: r.link, referrer: { id: r.referrer.id, name: r.referrer.name, username: r.referrer.username }, referralView: bonuses.referralView(s, req.player), demo: DEMO_MODE } });
+});
+
+app.post('/api/bonuses/claim', requirePlayer, (req, res) => {
+  const program = String(req.body?.program || 'signin');
+  if (program === 'signin') return handleSigninClaim(req, res);
+  return res.status(400).json({ ok: false, error: 'not_claimable', message: bonusErrorMessage('not_claimable') });
+});
+
 app.get('/api/profile', requirePlayer, (req, res) => {
   const s = store.getState();
   res.json({
@@ -1422,6 +1491,7 @@ app.post('/api/admin/transactions/bulk', requireAdmin, (req, res) => {
             note: `Deposit bonus ${txn.bonusPercent || 0}% on ${txn.id}`, createdAt: nowIso(), processedAt: nowIso(), processedBy: actor, demo: DEMO_MODE,
           });
         }
+        applyStructuredDepositBonuses(s, player, txn, actor);
       }
       txn.note = txn.type === 'deposit' ? 'Approved by admin (bulk)' : 'Paid out — approved by admin (bulk)';
     } else {
@@ -1455,6 +1525,18 @@ app.get('/api/admin/approvals', requireAdmin, (req, res) => {
   });
 });
 
+// Structured bonus engine hook used by both single and bulk deposit approval.
+function applyStructuredDepositBonuses(s, player, txn, actor) {
+  const grants = bonuses.applyDepositBonuses(s, player, txn, actor, { demo: DEMO_MODE });
+  const referral = bonuses.applyReferralOnDeposit(s, player, txn, actor, { demo: DEMO_MODE });
+  if (grants.length) store.addAudit(actor, 'bonus_grant', `${player.username}: ${grants.map((g) => `${g.grant.program} +${g.grant.amount}`).join(', ')} (deposit ${txn.id})`);
+  if (referral) store.addAudit(actor, 'referral_reward', `${referral.referrer.username} +${referral.grant.amount} for ${player.username} (deposit ${txn.id})`);
+  return {
+    grants: grants.map((g) => g.grant),
+    referral: referral ? { ...referral.grant, referrerId: referral.referrer.id, refereeId: player.id } : null,
+  };
+}
+
 function decideTransaction(req, res, approve) {
   const s = store.getState();
   const txn = s.transactions.find((t) => t.id === req.params.id);
@@ -1466,6 +1548,7 @@ function decideTransaction(req, res, approve) {
     return res.status(403).json({ ok: false, error: 'super_admin_required', message: 'Only super admin can approve withdrawals' });
   }
   const actor = req.adminRole === 'operator' ? 'operator' : 'admin';
+  let bonusResult = null;
   if (!Array.isArray(txn.timeline)) {
     txn.timeline = [{ status: 'pending', at: txn.createdAt, by: txn.processedBy || 'system', note: txn.note || 'Request created' }];
   }
@@ -1485,6 +1568,7 @@ function decideTransaction(req, res, approve) {
           note: `Deposit bonus ${txn.bonusPercent || 0}% on ${txn.id}`, createdAt: nowIso(), processedAt: nowIso(), processedBy: actor, demo: DEMO_MODE,
         });
       }
+      bonusResult = applyStructuredDepositBonuses(s, player, txn, actor);
     }
     txn.note = txn.type === 'deposit' ? 'Approved by admin' : 'Paid out — approved by admin';
   } else {
@@ -1499,7 +1583,7 @@ function decideTransaction(req, res, approve) {
   txn.timeline.push({ status: txn.status, at: txn.processedAt, by: txn.processedBy, note: txn.note });
   store.addAudit(actor, `${approve ? 'approve' : 'reject'}_${txn.type}`, `${txn.id} ${txn.amount} BDT (${player.username})`);
   store.save();
-  res.json({ ok: true, data: { transaction: withPlayer(txn), playerBalance: round2(player.balance) } });
+  res.json({ ok: true, data: { transaction: withPlayer(txn), playerBalance: round2(player.balance), bonusGrants: bonusResult?.grants || [], referralReward: bonusResult?.referral || null } });
 }
 
 app.post('/api/admin/transactions/:id/approve', requireAdmin, (req, res) => decideTransaction(req, res, true));
@@ -1958,6 +2042,51 @@ app.patch('/api/admin/payment-methods/:id', requireAdmin, (req, res) => {
     store.save();
   }
   res.json({ ok: true, data: m });
+});
+
+/* --------------------------- bonuses admin --------------------------- */
+
+app.get('/api/admin/bonuses', requireAdmin, (req, res) => {
+  const s = store.getState();
+  bonuses.ensureBonusState(s);
+  res.json({ ok: true, data: { config: s.bonusConfig, stats: bonuses.adminBonusStats(s) } });
+});
+
+app.put('/api/admin/bonuses', requireAdmin, (req, res) => {
+  const s = store.getState();
+  const r = bonuses.updatePrograms(s, req.body || {});
+  if (r.error) return res.status(400).json({ ok: false, error: r.error, message: `Invalid bonus config: ${r.error}${r.id ? ' (' + r.id + ')' : ''}` });
+  if (r.changes.length) {
+    store.addAudit(req.adminRole === 'operator' ? 'operator' : 'admin', 'bonus_config_update', r.changes.join(', '));
+    store.save();
+  }
+  res.json({ ok: true, data: { config: s.bonusConfig, changed: r.changes } });
+});
+
+app.post('/api/admin/bonuses/grant', requireAdmin, (req, res) => {
+  const s = store.getState();
+  bonuses.ensureBonusState(s);
+  const body = req.body || {};
+  const player = s.players.find((p) => p.id === body.playerId || p.username === body.playerId);
+  if (!player) return res.status(404).json({ ok: false, error: 'player_not_found', message: 'Player not found' });
+  const amount = round2(Number(body.amount));
+  if (!Number.isFinite(amount) || amount <= 0 || amount > 1000000) return res.status(400).json({ ok: false, error: 'invalid_amount', message: 'Amount must be between 0 and 1,000,000 BDT' });
+  const program = String(body.program || 'manual').trim() || 'manual';
+  const cfg = s.bonusConfig.programs.find((p) => p.id === program);
+  const turnoverX = body.turnoverX !== undefined && body.turnoverX !== '' ? Number(body.turnoverX) : (cfg ? Number(cfg.turnoverX) || 0 : 0);
+  if (!Number.isFinite(turnoverX) || turnoverX < 0 || turnoverX > 500) return res.status(400).json({ ok: false, error: 'invalid_turnover', message: 'turnoverX must be between 0 and 500' });
+  const validDays = body.validDays !== undefined && body.validDays !== '' ? Number(body.validDays) : (cfg ? Number(cfg.validDays) || 30 : 30);
+  if (!Number.isFinite(validDays) || validDays < 1 || validDays > 365) return res.status(400).json({ ok: false, error: 'invalid_validDays', message: 'validDays must be between 1 and 365' });
+  const note = String(body.note || '').trim().slice(0, 160) || `Manual bonus grant (${program})`;
+  const res1 = bonuses.createGrant(s, player, {
+    program, amount, turnoverX, validDays,
+    note, method: cfg?.name || 'Manual Bonus', ref: 'MAN-' + crypto.randomBytes(3).toString('hex').toUpperCase(),
+    createdBy: req.adminRole === 'operator' ? 'operator' : 'admin', demo: DEMO_MODE,
+  });
+  if (!res1) return res.status(400).json({ ok: false, error: 'grant_failed' });
+  store.addAudit(req.adminRole === 'operator' ? 'operator' : 'admin', 'bonus_manual_grant', `${player.username} ${program} +${amount} BDT (${note})`);
+  store.save();
+  res.json({ ok: true, data: { grant: res1.grant, transaction: res1.txn, playerBalance: round2(player.balance) } });
 });
 
 /* --------------------------- global search + audit --------------------------- */
