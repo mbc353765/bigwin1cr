@@ -1,10 +1,11 @@
 /* ============================================================
-   BigWin1CR — LV555-style 10-level VIP player module (#/vip) + lobby chip.
+   BigWin1CR — Premium 10-level VIP player module (#/vip) + lobby chip.
    Tabs: লেভেল আপ বোনাস · সাপ্তাহিক বোনাস · মাসিক বোনাস · VIP টাস্ক
    Data comes from GET /api/vip; claims credit the wallet via
    POST /api/vip/level-gift/claim (alias /api/vip/levelup/claim),
    POST /api/vip/weekly/claim, POST /api/vip/monthly/claim and
    POST /api/vip/tasks/:id/claim.
+   Premium styles live in /rewards.css (scoped .rw-*).
    ============================================================ */
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -164,94 +165,114 @@ function crownBadge(level, { size = 'md', uid = 'x' } = {}) {
 
 /* ------------------------------ page fragments ------------------------------ */
 
-function statusCard(st, lv) {
+function vipTopbar(st) {
+  return `<div class="rw-topbar">
+    <a class="rw-back" href="#/lobby" aria-label="লবিতে ফিরুন / Back to lobby">‹</a>
+    <div class="rw-topbar-title">
+      <h1>VIP সেন্টার</h1>
+      <small>BigWin1CR VIP Rewards</small>
+    </div>
+    <span class="rw-topbar-pill">${esc(st.levelCode)} <b>· ${fmtNum(st.points)} pts</b></span>
+  </div>`;
+}
+
+function vipHero(st) {
+  const lv = st.level;
   const next = st.nextLevel;
-  const rows = next
-    ? `<div class="vip-prog-row">
-        <div class="vip-prog-head"><span>ডিপোজিট প্রয়োজন</span><b>${fmt2(st.depositTotal)} / ${fmt2(next.reqDeposit)}</b></div>
-        <div class="vip-prog-track"><div class="vip-prog-fill" data-vip-bar="${next.depositPct}" style="width:0%"></div></div>
-        <div class="vip-prog-foot"><span>আরও <b>৳${fmt2(next.remainingDeposit)}</b> ডিপোজিট বাকি</span><span>${next.depositPct}%</span></div>
+  const prog = next
+    ? `<div class="rw-prog-item">
+        <div class="rw-prog-head"><span>ডিপোজিট প্রয়োজন</span><b>৳${fmt2(st.depositTotal)} / ৳${fmt2(next.reqDeposit)}</b></div>
+        <div class="rw-prog-track"><div class="rw-prog-fill" data-vip-bar="${next.depositPct}" style="width:0%"></div></div>
+        <div class="rw-prog-foot"><span>আরও <b>৳${fmt2(next.remainingDeposit)}</b> ডিপোজিট বাকি</span><span>${next.depositPct}%</span></div>
       </div>
-      <div class="vip-prog-row">
-        <div class="vip-prog-head"><span>বেট প্রয়োজন</span><b>${fmt2(st.betTotal)} / ${fmt2(next.reqBet)}</b></div>
-        <div class="vip-prog-track"><div class="vip-prog-fill" data-vip-bar="${next.betPct}" style="width:0%"></div></div>
-        <div class="vip-prog-foot"><span>আরও <b>৳${fmt2(next.remainingBet)}</b> বেট বাকি</span><span>${next.betPct}%</span></div>
+      <div class="rw-prog-item">
+        <div class="rw-prog-head"><span>বেট প্রয়োজন</span><b>৳${fmt2(st.betTotal)} / ৳${fmt2(next.reqBet)}</b></div>
+        <div class="rw-prog-track"><div class="rw-prog-fill violet" data-vip-bar="${next.betPct}" style="width:0%"></div></div>
+        <div class="rw-prog-foot"><span>আরও <b>৳${fmt2(next.remainingBet)}</b> বেট বাকি</span><span>${next.betPct}%</span></div>
       </div>`
-    : `<div class="vip-prog-row is-max">
-        <div class="vip-prog-head"><span>সর্বোচ্চ লেভেল অর্জিত</span><b>${fmt2(st.depositTotal)} / ${fmt2(lv.reqDeposit)}</b></div>
-        <div class="vip-prog-track"><div class="vip-prog-fill" data-vip-bar="100" style="width:0%"></div></div>
-        <div class="vip-prog-foot"><span>সব ভিআইপি সুবিধা আনলক করা হয়েছে</span><span>100%</span></div>
+    : `<div class="rw-prog-item">
+        <div class="rw-prog-head"><span>সর্বোচ্চ লেভেল অর্জিত</span><b>৳${fmt2(st.depositTotal)} / ৳${fmt2(lv.reqDeposit)}</b></div>
+        <div class="rw-prog-track"><div class="rw-prog-fill" data-vip-bar="100" style="width:0%"></div></div>
+        <div class="rw-prog-foot"><span>সব ভিআইপি সুবিধা আনলক করা হয়েছে</span><span>100%</span></div>
       </div>`;
 
-  return `<section class="vip-status-card" style="--lv:${esc(lv.color)};--lv2:${esc(lv.color2)}">
-    <div class="vip-status-top">
-      ${crownBadge(lv, { size: 'lg', uid: 'status-' + lv.code })}
-      <div class="vip-status-id">
-        <div class="vip-status-kicker">আপনার বর্তমান লেভেল</div>
-        <div class="vip-status-name">${esc(lv.name)} <span>${esc(lv.nameBn || '')}</span></div>
-        <div class="vip-status-sub">${esc(lv.tierNameBn || lv.tierName || '')} ক্রাউন</div>
+  return `<section class="rw-vip-hero" style="--lv:${esc(lv.color)};--lv2:${esc(lv.color2)}">
+    <img class="rw-vip-hero-art" src="/img/rewards/vip-hero.webp" alt="VIP crown trophy" />
+    <div class="rw-vip-hero-inner">
+      <span class="rw-hero-kicker">আপনার বর্তমান লেভেল</span>
+      <div class="rw-hero-level-row">
+        ${crownBadge(lv, { size: 'lg', uid: 'hero-' + lv.code })}
+        <div class="rw-hero-tier">
+          <span class="rw-hero-code">${esc(lv.code)}</span>
+          <span>${esc(lv.nameBn || lv.name)} · ${esc(lv.tierNameBn || lv.tierName || '')} ক্রাউন</span>
+          <small>${esc(lv.name)} · ${esc(lv.tierName || '')}</small>
+        </div>
       </div>
-      ${next
-    ? `<div class="vip-next-pill"><small>পরবর্তী</small><b>${esc(next.code)}</b></div>`
-    : '<div class="vip-next-pill is-max"><small>লেভেল</small><b>MAX</b></div>'}
+      <div class="rw-hero-points">VIP পয়েন্ট · ${fmtNum(st.points)} pts</div>
     </div>
-    ${rows}
+    <div class="rw-vip-next ${next ? '' : 'is-max'}"><small>${next ? 'পরবর্তী' : 'লেভেল'}</small><b>${next ? esc(next.code) : 'MAX'}</b></div>
+    <div class="rw-prog-panel">${prog}</div>
   </section>`;
 }
 
-function levelTable(st, levels) {
-  const rows = levels.slice(1).map((l, i) => {
-    const idx = i + 1;
-    const isCurrent = idx === st.levelIndex;
-    const isReached = idx < st.levelIndex;
-    const isLocked = idx > st.levelIndex;
-    const cls = isCurrent ? 'is-current' : isReached ? 'is-reached' : isLocked ? 'is-locked' : '';
-    const tag = isCurrent
-      ? '<span class="vip-row-tag current">বর্তমান</span>'
-      : isReached
-        ? '<span class="vip-row-tag reached">✓ অর্জিত</span>'
-        : '<span class="vip-row-tag locked">🔒 লক</span>';
-    return `<tr class="${cls}">
-      <td class="vip-col-level">
-        <div class="vip-level-cell">${crownBadge(l, { size: 'sm', uid: 'row-' + l.code })}${tag}</div>
-      </td>
-      <td class="vip-col-num">${fmt2(l.reqDeposit)}</td>
-      <td class="vip-col-num">${fmt2(l.reqBet)}</td>
-      <td class="vip-col-bonus">${fmt2(l.levelUpBonus)}</td>
-    </tr>`;
-  }).join('');
-  return `<div class="vip-table-wrap">
-    <table class="vip-level-table" aria-label="VIP লেভেল আপ বোনাস">
-      <thead><tr>
-        <th class="vip-col-level">লেভেল</th>
-        <th>লেভেল আপ করতে<br>ডিপোজিট প্রয়োজন</th>
-        <th>লেভেল আপ করতে<br>বেট প্রয়োজন</th>
-        <th>লেভেল আপ<br>বোনাস</th>
-      </tr></thead>
-      <tbody>${rows}</tbody>
-    </table>
+function ladderRow(l, idx, st, kind) {
+  const isCurrent = idx === st.levelIndex;
+  const isReached = idx < st.levelIndex;
+  const cls = isCurrent ? 'is-current' : isReached ? 'is-reached' : 'is-locked';
+  const tag = isCurrent
+    ? '<span class="rw-tag current">বর্তমান</span>'
+    : isReached
+      ? '<span class="rw-tag reached">✓ অর্জিত</span>'
+      : '<span class="rw-tag locked">লক</span>';
+  const bonus = kind === 'levelup' ? l.levelUpBonus : kind === 'weekly' ? l.weeklyBonus : l.monthlyBonus;
+  const bonusText = Number(bonus) > 0 ? `৳${fmt2(bonus)}` : '—';
+  const reqs = kind === 'levelup'
+    ? `<div class="rw-req-line"><span>ডিপোজিট</span><b>৳${fmt2(l.reqDeposit)}</b></div>
+       <div class="rw-req-line"><span>বেট</span><b>৳${fmt2(l.reqBet)}</b></div>`
+    : `<div class="rw-req-line"><span>লেভেল</span><b>${esc(l.nameBn || l.name)}</b></div>
+       <div class="rw-req-line"><span>ক্যাশব্যাক</span><b>${fmt2(l.cashbackPct)}%</b></div>`;
+  return `<div class="rw-ladder-row ${cls}">
+    <div class="rw-ladder-lv">${crownBadge(l, { size: 'sm', uid: kind + '-row-' + l.code })}</div>
+    <div class="rw-ladder-reqs">${reqs}</div>
+    <div class="rw-ladder-bonus"><b>${bonusText}</b><small>${tag}</small></div>
   </div>`;
 }
 
 function levelUpTab(data) {
   const st = data.player;
-  const lv = st.level;
   const levels = data.levels || [];
   const claimable = st.claimableTotal > 0;
   const codes = (st.claimableBonuses || []).map((b) => b.code).join(', ');
   const currentIsV1 = st.levelIndex === 0;
-  return `${statusCard(st, lv)}
-    ${currentIsV1 ? '<div class="vip-start-note">🎯 আপনি <b>V1</b> (শুরুর লেভেল) — উপরে দেখানো ডিপোজিট ও বেট পূরণ করলেই V2 ওপরের লেভেলে উন্নীত হবেন।</div>' : ''}
-    ${levelTable(st, levels)}
-    <div class="vip-rule-note">
-      <b>নিয়ম:</b> লেভেল আপ করতে <b>ডিপোজিট ও বেট দুটোই</b> প্রয়োজন (লাইফটাইম মোট)। প্রতিটি নতুন লেভেলের লেভেল-আপ বোনাস একবারই ক্লেইম করা যায়।
-    </div>
-    <div class="vip-claim-bar">
-      <button class="vip-claim-main" id="vipClaimLevelUp" type="button" ${claimable ? '' : 'disabled'}>
-        <span>লেভেল আপ পুরস্কার গ্রহণ করুন</span>${claimable ? `<span class="vip-claim-amt">৳${fmt2(st.claimableTotal)}</span>` : ''}
-      </button>
-      ${claimable ? `<div class="vip-claim-hint">দাবি করার জন্য প্রস্তুত: ${esc(codes)}${(st.claimableBonuses || []).length > 1 ? ' (সব লেভেল একসাথে)' : ''}</div>` : `<div class="vip-claim-hint">${st.levelIndex > 0 ? 'বর্তমান লেভেলের বোনাস ইতিমধ্যে ক্লেইম করা হয়েছে' : 'পরবর্তী লেভেলে পৌঁছালে বোনাস আনলক হবে'}</div>`}
-    </div>`;
+  let claimState = '';
+  if (claimable) {
+    claimState = `<button class="rw-btn rw-btn-gold rw-btn-lg rw-btn-block" id="vipClaimLevelUp" type="button">লেভেল আপ পুরস্কার গ্রহণ করুন · ৳${fmt2(st.claimableTotal)}</button>
+      <div class="rw-claim-hint">দাবি করার জন্য প্রস্তুত: ${esc(codes)}${(st.claimableBonuses || []).length > 1 ? ' (সব লেভেল একসাথে)' : ''}</div>`;
+  } else {
+    claimState = `<button class="rw-btn rw-btn-gold rw-btn-lg rw-btn-block" id="vipClaimLevelUp" type="button" disabled>লেভেল আপ পুরস্কার গ্রহণ করুন</button>
+      <div class="rw-claim-hint">${st.levelIndex > 0 ? 'বর্তমান লেভেলের বোনাস ইতিমধ্যে ক্লেইম করা হয়েছে' : 'পরবর্তী লেভেলে পৌঁছালে বোনাস আনলক হবে'}</div>`;
+  }
+  return `${vipHero(st)}
+    <section class="rw-claim-banner">
+      <img class="rw-claim-art" src="/img/rewards/levelup-gift.webp" alt="Level-up gift" />
+      <div class="rw-claim-copy">
+        <h3>লেভেল-আপ বোনাস</h3>
+        <p>নতুন লেভেলে উন্নীত হলে এককালীন বোনাস — এখনই দাবি করুন।</p>
+        <div class="rw-claim-amt">${claimable ? `৳${fmt2(st.claimableTotal)}` : '৳0.00'}</div>
+      </div>
+      ${claimState}
+    </section>
+    ${currentIsV1 ? '<div class="rw-note" style="margin-bottom:12px"><span class="ico">★</span><div>আপনি <b>V1</b> (শুরুর লেভেল) — উপরে দেখানো ডিপোজিট ও বেট পূরণ করলেই V2-তে উন্নীত হবেন।</div></div>' : ''}
+    <section class="rw-card">
+      <div class="rw-card-head">
+        <h2>VIP লেভেল ল্যাডার <span>V1 – V10</span></h2>
+        <span class="rw-chip gold rw-count">${levels.length} LEVELS</span>
+      </div>
+      <div class="rw-ladder">
+        ${levels.map((l, i) => ladderRow(l, i, st, 'levelup')).join('')}
+      </div>
+    </section>
+    <div class="rw-note"><span class="ico">ℹ</span><div><b>নিয়ম:</b> লেভেল আপ করতে <b>ডিপোজিট ও বেট দুটোই</b> প্রয়োজন (লাইফটাইম মোট)। প্রতিটি নতুন লেভেলের লেভেল-আপ বোনাস একবারই ক্লেইম করা যায়।</div></div>`;
 }
 
 function bonusTab(data, kind) {
@@ -269,56 +290,52 @@ function bonusTab(data, kind) {
   const resetLabel = isWeekly ? 'পরবর্তী রিসেট (প্রতি সোমবার)' : 'পরবর্তী রিসেট (প্রতি মাসের ১ তারিখ)';
   const btnId = isWeekly ? 'vipClaimWeekly' : 'vipClaimMonthly';
   const periodLabel = isWeekly ? 'এই সপ্তাহ' : 'এই মাস';
+  const art = isWeekly ? '/img/rewards/weekly-bonus.webp' : '/img/rewards/monthly-cashback.webp';
 
   let action = '';
   if (claimed) {
-    action = `<span class="vip-bonus-state done">✓ ক্লেইম করা হয়েছে${info.claimedAt ? ` · ${esc(fmtDate(info.claimedAt))}` : ''}</span>`;
+    action = `<span class="rw-bonus-state done">✓ ক্লেইম করা হয়েছে${info.claimedAt ? ` · ${esc(fmtDate(info.claimedAt))}` : ''}</span>`;
   } else if (claimable) {
-    action = `<button class="vip-claim-btn" id="${btnId}" type="button">ক্লেইম করুন · ৳${fmt2(amount)}</button>`;
+    action = `<button class="rw-btn rw-btn-gold rw-btn-lg rw-btn-block" id="${btnId}" type="button">ক্লেইম করুন · ৳${fmt2(amount)}</button>`;
   } else if (!eligible) {
-    action = '<span class="vip-bonus-state locked">এই লেভেলে প্রযোজ্য নয়</span>';
+    action = '<span class="rw-bonus-state locked">এই লেভেলে প্রযোজ্য নয়</span>';
   } else {
-    action = `<span class="vip-bonus-state locked">${periodLabel} ইতিমধ্যে ক্লেইম করা হয়েছে</span>`;
+    action = `<span class="rw-bonus-state locked">${periodLabel} ইতিমধ্যে ক্লেইম করা হয়েছে</span>`;
   }
 
-  const rows = levels.map((l, idx) => {
-    const isCurrent = idx === st.levelIndex;
-    const bonus = isWeekly ? l.weeklyBonus : l.monthlyBonus;
-    return `<tr class="${isCurrent ? 'is-current' : ''}">
-      <td class="vip-col-level"><div class="vip-level-cell">${crownBadge(l, { size: 'sm', uid: kind + '-' + l.code })}${isCurrent ? '<span class="vip-row-tag current">বর্তমান</span>' : ''}</div></td>
-      <td class="vip-col-bonus">৳${fmt2(bonus)}</td>
-      <td class="vip-col-num">${fmt2(l.cashbackPct)}%</td>
-    </tr>`;
-  }).join('');
-
-  return `<section class="vip-bonus-card" style="--lv:${esc(lv.color)};--lv2:${esc(lv.color2)}">
-      <div class="vip-bonus-head">
-        ${crownBadge(lv, { size: 'lg', uid: kind + '-cur-' + lv.code })}
-        <div class="vip-bonus-info">
-          <div class="vip-bonus-kicker">${en} · ${esc(lv.code)}</div>
-          <div class="vip-bonus-title">${title}</div>
-          <div class="vip-bonus-sub">${esc(lv.name)} · ${esc(lv.nameBn || '')} · ক্যাশব্যাক ${fmt2(lv.cashbackPct)}%</div>
+  return `<section class="rw-bonus-hero" style="--lv:${esc(lv.color)};--lv2:${esc(lv.color2)}">
+      <img class="rw-bonus-hero-art" src="${art}" alt="${title} artwork" />
+      <div class="rw-bonus-hero-inner">
+        <div class="rw-bonus-top">
+          ${crownBadge(lv, { size: 'lg', uid: kind + '-cur-' + lv.code })}
+          <div class="rw-bonus-titles">
+            <span class="k">${en} · ${esc(lv.code)}</span>
+            <h2>${title}</h2>
+            <p>${esc(lv.nameBn || lv.name)} · ক্যাশব্যাক ${fmt2(lv.cashbackPct)}%</p>
+          </div>
+          <div class="rw-bonus-amount">৳${fmt2(amount)}<small>${periodLabel}</small></div>
         </div>
-        <div class="vip-bonus-amount">৳${fmt2(amount)}<small>${periodLabel}</small></div>
+        <div class="rw-bonus-meta">
+          <span class="rw-chip ${claimable ? 'green' : claimed ? 'gold' : ''}">${claimed ? 'CLAIMED' : claimable ? 'CLAIMABLE' : eligible ? 'LOCKED' : 'NOT ELIGIBLE'}</span>
+          <span class="rw-chip">${esc(lv.name)}</span>
+          <span class="rw-chip violet">${fmt2(lv.cashbackPct)}% CASHBACK</span>
+        </div>
+        <div class="rw-reset-line">${resetLabel}: <b>${esc(fmtDay(info?.nextReset))}</b></div>
+        <div class="rw-bonus-actions">${action}</div>
       </div>
-      <div class="vip-bonus-reset">🕒 ${resetLabel}: <b>${esc(fmtDay(info?.nextReset))}</b></div>
-      <div class="vip-bonus-action">${action}</div>
     </section>
-    <div class="vip-table-wrap">
-      <table class="vip-level-table vip-bonus-table" aria-label="${title}">
-        <thead><tr>
-          <th class="vip-col-level">লেভেল</th>
-          <th>${isWeekly ? 'সাপ্তাহিক বোনাস' : 'মাসিক বোনাস'}</th>
-          <th>ক্যাশব্যাক %</th>
-        </tr></thead>
-        <tbody>${rows}</tbody>
-      </table>
-    </div>
-    <div class="vip-rule-note">
-      ${isWeekly
+    <section class="rw-card">
+      <div class="rw-card-head">
+        <h2>${isWeekly ? 'সাপ্তাহিক বোনাস' : 'মাসিক বোনাস'} তালিকা <span>V1 – V10</span></h2>
+        <span class="rw-chip gold rw-count">${levels.length} LEVELS</span>
+      </div>
+      <div class="rw-ladder">
+        ${levels.map((l, idx) => ladderRow(l, idx, st, kind)).join('')}
+      </div>
+    </section>
+    <div class="rw-note"><span class="ico">ℹ</span><div>${isWeekly
     ? '<b>নিয়ম:</b> সাপ্তাহিক বোনাস প্রতি সপ্তাহে <b>সোমবার ০০:০০ (এশিয়া/ঢাকা)</b> রিসেট হয়। সপ্তাহে <b>একবার</b> বর্তমান লেভেল অনুযায়ী ক্লেইম করা যায়; রিওয়ার্ড সঙ্গে সঙ্গে ব্যালেন্সে যোগ হয়।'
-    : '<b>নিয়ম:</b> মাসিক বোনাস প্রতি মাসের <b>১ তারিখ ০০:০০ (এশিয়া/ঢাকা)</b> রিসেট হয়। মাসে <b>একবার</b> বর্তমান লেভেল অনুযায়ী ক্লেইম করা যায়; রিওয়ার্ড সঙ্গে সঙ্গে ব্যালেন্সে যোগ হয়।'}
-    </div>`;
+    : '<b>নিয়ম:</b> মাসিক বোনাস প্রতি মাসের <b>১ তারিখ ০০:০০ (এশিয়া/ঢাকা)</b> রিসেট হয়। মাসে <b>একবার</b> বর্তমান লেভেল অনুযায়ী ক্লেইম করা যায়; রিওয়ার্ড সঙ্গে সঙ্গে ব্যালেন্সে যোগ হয়।'}</div></div>`;
 }
 
 function metricLabel(task) {
@@ -331,7 +348,7 @@ function metricLabel(task) {
 
 function taskCard(t) {
   const ready = t.claimable;
-  const cls = `vip-task ${ready ? 'is-ready' : ''} ${t.claimed ? 'is-claimed' : ''}`;
+  const cls = `rw-task ${ready ? 'is-ready' : ''} ${t.claimed ? 'is-claimed' : ''}`;
   const btnLabel = t.claimed ? '✓ Claimed' : ready ? 'Claim · ক্লেইম' : 'Locked';
   const progText = t.metric === 'bets' || t.metric === 'gameRounds'
     ? `${fmtNum(t.progress)} / ${fmtNum(t.target)} rounds`
@@ -340,71 +357,73 @@ function taskCard(t) {
     ? `ক্লেইম হয়েছে · ${fmtDate(t.claimedAt)}`
     : (t.completed ? 'সম্পন্ন — রিওয়ার্ড ক্লেইম করুন / Completed — ready to claim' : (t.titleBn || ''));
   return `<article class="${cls}">
-    <div class="vip-task-top">
-      <span class="vip-task-ico">${esc(t.icon || '🎯')}</span>
-      <div class="vip-task-info">
-        <div class="vip-task-title">${esc(t.title)}</div>
-        <div class="vip-task-sub">${esc(sub)}</div>
-        <div class="vip-task-tags">
-          <span class="vip-task-tag">${esc(metricLabel(t))}</span>
-          ${t.provider ? `<span class="vip-task-tag provider">${esc(t.provider)}</span>` : ''}
-          <span class="vip-task-tag">${esc(t.periodLabel || '')}</span>
+    <div class="rw-task-top">
+      <span class="rw-task-ico">${esc(t.icon || '🎯')}</span>
+      <div class="rw-task-info">
+        <b>${esc(t.title)}</b>
+        <small>${esc(sub)}</small>
+        <div class="rw-task-tags">
+          <span class="rw-chip">${esc(metricLabel(t))}</span>
+          ${t.provider ? `<span class="rw-chip violet">${esc(t.provider)}</span>` : ''}
+          <span class="rw-chip">${esc(t.periodLabel || '')}</span>
         </div>
       </div>
-      <span class="vip-task-reward">+${fmtMoney(t.reward, 0)}</span>
+      <span class="rw-task-reward">+${fmtMoney(t.reward, 0)}</span>
     </div>
-    <div class="vip-task-bar"><div data-vip-bar="${t.pct}" style="width:0%"></div></div>
-    <div class="vip-task-bottom">
-      <span class="vip-task-prog">${esc(progText)}<small>${t.pct}% সম্পন্ন</small></span>
-      <button class="vip-btn-claim" type="button" data-claim-task="${esc(t.id)}" ${ready ? '' : 'disabled'}>${btnLabel}</button>
+    <div class="rw-task-bar"><div data-vip-bar="${t.pct}" style="width:0%"></div></div>
+    <div class="rw-task-bottom">
+      <span class="rw-task-prog"><b>${esc(progText)}</b><small>${t.pct}% সম্পন্ন</small></span>
+      <button class="rw-btn rw-btn-sm ${ready ? 'rw-btn-gold' : ''}" type="button" data-claim-task="${esc(t.id)}" ${ready ? '' : 'disabled'}>${btnLabel}</button>
     </div>
   </article>`;
 }
 
 function tasksHtml(data) {
   const groups = [
-    { key: 'daily', icon: '☀️', en: 'Daily Missions', bn: 'ডেইলি মিশন' },
-    { key: 'weekly', icon: '📅', en: 'Weekly Missions', bn: 'সাপ্তাহিক মিশন' },
-    { key: 'level', icon: '👑', en: 'Level Missions', bn: 'লেভেল মিশন' },
+    { key: 'daily', bn: 'ডেইলি মিশন', en: 'Daily Missions' },
+    { key: 'weekly', bn: 'সাপ্তাহিক মিশন', en: 'Weekly Missions' },
+    { key: 'level', bn: 'লেভেল মিশন', en: 'Level Missions' },
   ];
   const tasks = data.tasks || [];
   if (!tasks.length) {
-    return `<div class="vip-panel-body"><div class="vip-task-empty">এই মুহূর্তে কোনো VIP টাস্ক চালু নেই। পরে আবার দেখুন।<br><span class="muted">No VIP tasks are enabled right now.</span></div></div>`;
+    return `<div class="rw-card"><div class="rw-empty"><b>এই মুহূর্তে কোনো VIP টাস্ক চালু নেই</b>পরে আবার দেখুন।<br>No VIP tasks are enabled right now.</div></div>`;
   }
-  const html = groups.map((g) => {
+  return `<div class="rw-card">
+    ${groups.map((g) => {
     const list = tasks.filter((t) => t.type === g.key);
     if (!list.length) return '';
     const ready = list.filter((t) => t.claimable).length;
-    return `<div class="vip-task-group">
-      <div class="vip-section-title"><h2>${g.icon} ${g.bn} <span class="muted" style="font-weight:600;font-size:11px">${g.en}</span></h2><span class="count">${ready ? `${ready} ready` : `${list.length} tasks`}</span></div>
+    return `<div class="rw-task-group">
+      <div class="rw-section-title"><h3>${g.bn} <span>${g.en}</span></h3><span class="rw-chip gold rw-count">${ready ? `${ready} ready` : `${list.length} tasks`}</span></div>
       ${list.map(taskCard).join('')}
     </div>`;
-  }).join('');
-  return `<div class="vip-panel-body">
-    ${html}
-    <div class="vip-note"><b>রিওয়ার্ড:</b> টাস্ক সম্পন্ন হলে <b>Claim</b> বাটনে ট্যাপ করুন — রিওয়ার্ড সঙ্গে সঙ্গে আপনার ব্যালেন্সে যোগ হবে। প্রতিটি টাস্ক প্রতি পিরিয়ডে (দৈনিক/সাপ্তাহিক/মাসিক) একবার ক্লেইম করা যায়।</div>
+  }).join('')}
+    <div class="rw-note"><span class="ico">ℹ</span><div><b>রিওয়ার্ড:</b> টাস্ক সম্পন্ন হলে <b>Claim</b> বাটনে ট্যাপ করুন — রিওয়ার্ড সঙ্গে সঙ্গে আপনার ব্যালেন্সে যোগ হবে। প্রতিটি টাস্ক প্রতি পিরিয়ডে একবার ক্লেইম করা যায়।</div></div>
   </div>`;
 }
 
 function claimsHistoryHtml(data) {
   const claims = data.claims || [];
   if (!claims.length) return '';
-  const kindLabel = (c) => {
-    if (c.kind === 'level_up' || c.kind === 'level_gift') return `🎁 লেভেল-আপ বোনাস${c.levelCode ? ' · ' + c.levelCode : (c.levelName ? ' · ' + c.levelName : '')}`;
-    if (c.kind === 'weekly') return `📅 সাপ্তাহিক বোনাস${c.levelCode ? ' · ' + c.levelCode : ''}`;
-    if (c.kind === 'monthly') return `🗓️ মাসিক বোনাস${c.levelCode ? ' · ' + c.levelCode : ''}`;
-    return `🎯 ${c.taskTitle || 'VIP টাস্ক রিওয়ার্ড'}`;
+  const kindInfo = (c) => {
+    if (c.kind === 'level_up' || c.kind === 'level_gift') return { mark: 'L', label: `লেভেল-আপ বোনাস${c.levelCode ? ' · ' + c.levelCode : (c.levelName ? ' · ' + c.levelName : '')}` };
+    if (c.kind === 'weekly') return { mark: 'W', label: `সাপ্তাহিক বোনাস${c.levelCode ? ' · ' + c.levelCode : ''}` };
+    if (c.kind === 'monthly') return { mark: 'M', label: `মাসিক বোনাস${c.levelCode ? ' · ' + c.levelCode : ''}` };
+    return { mark: 'T', label: c.taskTitle || 'VIP টাস্ক রিওয়ার্ড' };
   };
-  return `<div class="vip-history-wrap">
-    <div class="vip-section-title"><h2>🧾 ক্লেইম হিস্ট্রি <span class="muted" style="font-weight:600;font-size:11px">Claim history</span></h2><span class="count">${claims.length} rewards</span></div>
-    <div class="vip-history">
-      ${claims.slice(0, 12).map((c) => `<div class="vip-history-row">
-        <span class="hi">${c.kind === 'task' ? '🎯' : c.kind === 'weekly' ? '📅' : c.kind === 'monthly' ? '🗓️' : '🎁'}</span>
-        <div class="hm"><b>${esc(kindLabel(c))}</b><small>${esc(c.periodKey ? c.periodKey.replace(/^[DWM]:/, '') + ' · ' : '')}${esc(fmtDate(c.claimedAt))}</small></div>
+  return `<section class="rw-card">
+    <div class="rw-card-head"><h2>ক্লেইম হিস্ট্রি <span>Claim history</span></h2><span class="rw-chip rw-count">${claims.length} rewards</span></div>
+    <div class="rw-history">
+      ${claims.slice(0, 12).map((c) => {
+    const k = kindInfo(c);
+    return `<div class="rw-history-row">
+        <span class="hi">${k.mark}</span>
+        <div class="hm"><b>${esc(k.label)}</b><small>${esc(c.periodKey ? c.periodKey.replace(/^[DWM]:/, '') + ' · ' : '')}${esc(fmtDate(c.claimedAt))}</small></div>
         <div class="ha">+${fmtMoney(c.amount, 0)}</div>
-      </div>`).join('')}
+      </div>`;
+  }).join('')}
     </div>
-  </div>`;
+  </section>`;
 }
 
 function renderVipHtml(data) {
@@ -414,10 +433,10 @@ function renderVipHtml(data) {
   const claimableBonuses = (st.claimableBonuses || []).length;
 
   const tabs = [
-    { key: 'levelup', label: 'লেভেল আপ বোনাস', badge: claimableBonuses },
-    { key: 'weekly', label: 'সাপ্তাহিক বোনাস', badge: st.weekly?.claimable ? 1 : 0 },
-    { key: 'monthly', label: 'মাসিক বোনাস', badge: st.monthly?.claimable ? 1 : 0 },
-    { key: 'tasks', label: 'VIP টাস্ক', badge: claimableTasks },
+    { key: 'levelup', label: 'লেভেল আপ', full: 'লেভেল আপ বোনাস', badge: claimableBonuses },
+    { key: 'weekly', label: 'সাপ্তাহিক', full: 'সাপ্তাহিক বোনাস', badge: st.weekly?.claimable ? 1 : 0 },
+    { key: 'monthly', label: 'মাসিক', full: 'মাসিক বোনাস', badge: st.monthly?.claimable ? 1 : 0 },
+    { key: 'tasks', label: 'VIP টাস্ক', full: 'VIP টাস্ক', badge: claimableTasks },
   ];
 
   const body = activeTab === 'weekly'
@@ -430,17 +449,11 @@ function renderVipHtml(data) {
 
   const history = activeTab === 'tasks' ? '' : claimsHistoryHtml(data);
 
-  return `<div class="vip-page" style="--lv:${esc(st.level.color)};--lv2:${esc(st.level.color2)}">
-    <div class="vip-topbar">
-      <a class="vip-back" href="#/lobby" aria-label="লবিতে ফিরুন / Back to lobby">‹</a>
-      <h1>VIP</h1>
-      <span class="vip-topbar-spacer" aria-hidden="true"></span>
+  return `<div class="rw-page vip-page" style="--lv:${esc(st.level.color)};--lv2:${esc(st.level.color2)}">
+    ${vipTopbar(st)}
+    <div class="rw-tabs" role="tablist" aria-label="VIP sections">
+      ${tabs.map((t) => `<button class="rw-tab ${activeTab === t.key ? 'active' : ''}" type="button" role="tab" title="${esc(t.full)}" aria-label="${esc(t.full)}" aria-selected="${activeTab === t.key ? 'true' : 'false'}" data-vip-tab="${t.key}">${esc(t.label)}${t.badge ? `<span class="rw-tab-badge">${t.badge}</span>` : ''}</button>`).join('')}
     </div>
-
-    <div class="vip-tabs" role="tablist" aria-label="VIP sections">
-      ${tabs.map((t) => `<button class="vip-tab ${activeTab === t.key ? 'active' : ''}" type="button" role="tab" aria-selected="${activeTab === t.key ? 'true' : 'false'}" data-vip-tab="${t.key}">${esc(t.label)}${t.badge ? `<span class="tab-badge">${t.badge}</span>` : ''}</button>`).join('')}
-    </div>
-
     ${body}
     ${history}
   </div>`;
@@ -470,9 +483,9 @@ export async function renderVipPage(ctx) {
   } catch (e) {
     const view = document.getElementById('view');
     if (view) {
-      view.innerHTML = `<div class="vip-page"><div class="vip-topbar"><a class="vip-back" href="#/lobby">‹</a><h1>VIP</h1><span class="vip-topbar-spacer"></span></div>
-        <div class="vip-error"><div class="big">👑</div><b>VIP ডেটা লোড হয়নি</b><div class="small muted">${esc(e.message || '')}</div>
-        <div class="mt-2"><button class="btn btn-primary" id="vipRetry" type="button">আবার চেষ্টা করুন</button></div></div></div>`;
+      view.innerHTML = `<div class="rw-page vip-page"><div class="rw-topbar"><a class="rw-back" href="#/lobby">‹</a><div class="rw-topbar-title"><h1>VIP সেন্টার</h1><small>BigWin1CR VIP Rewards</small></div></div>
+        <div class="rw-card rw-error"><div class="big">♛</div><b>VIP ডেটা লোড হয়নি</b><div class="rw-muted" style="font-size:12px;margin-top:4px">${esc(e.message || '')}</div>
+        <div style="margin-top:12px"><button class="rw-btn rw-btn-gold" id="vipRetry" type="button">আবার চেষ্টা করুন</button></div></div></div>`;
       document.getElementById('vipRetry')?.addEventListener('click', () => renderVipPage(ctx));
     }
     return;
@@ -487,7 +500,7 @@ export async function renderVipPage(ctx) {
     paintChips();
     animateBars();
     bind();
-    const activeTabEl = view.querySelector('.vip-tab.active');
+    const activeTabEl = view.querySelector('.rw-tab.active');
     if (activeTabEl && typeof activeTabEl.scrollIntoView === 'function') {
       activeTabEl.scrollIntoView({ inline: 'center', block: 'nearest' });
     }

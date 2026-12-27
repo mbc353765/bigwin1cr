@@ -1235,26 +1235,53 @@ async function renderPromotions() {
   let promos;
   try { promos = (await api('/promotions')).data; }
   catch (e) { $('#view').innerHTML = `<div class="empty-state"><div class="big">🎁</div><b>প্রমোশন লোড হয়নি</b>${esc(e.message)}</div>`; return; }
+  const promoArt = ['/img/rewards/promo-banner.webp', '/img/rewards/levelup-gift.webp', '/img/rewards/deposit-bonus.webp', '/img/rewards/weekly-bonus.webp', '/img/rewards/signin-gift.webp', '/img/rewards/refer-earn.webp', '/img/rewards/monthly-cashback.webp'];
+  const activeCount = promos.filter((p) => !p.claimed).length;
+  const totalBonus = promos.reduce((a, p) => a + (Number(p.bonus) || 0), 0);
   const view = `
-    <div class="page-head"><div><h1>🎁 প্রমোশন <span class="muted" style="font-size:15px;font-weight:500">Promotions & Bonuses</span></h1><p>ডেমো বোনাস অফার — ক্লেইম করলে ডেমো ব্যালেন্সে বোনাস যোগ হবে (সর্বোচ্চ ৳১,০০০ প্রতি অফার, ডেমো ক্যাপ)।</p></div></div>
-    <div class="promo-grid">
-      ${promos.map((p) => `<article class="promo-card" style="--g1:${esc(p.gradient?.[0] || '#7c5cff')}80">
-        <div>
-          <div class="row between"><span class="promo-icon">${esc(p.icon)}</span><span class="badge ${p.claimed ? 'badge-green' : 'badge-gold'}">${p.claimed ? '✓ CLAIMED' : 'ACTIVE'}</span></div>
-          <h3 class="mt-1">${esc(p.title)}</h3>
-          <div class="promo-bn">${esc(p.titleBn)}</div>
-          <p>${esc(p.desc)}</p>
-          <p class="muted" style="font-size:12px">${esc(p.descBn)}</p>
+    <div class="rw-page">
+      <div class="rw-topbar">
+        <a class="rw-back" href="#/lobby" aria-label="লবিতে ফিরুন / Back to lobby">‹</a>
+        <div class="rw-topbar-title"><h1>প্রমোশন</h1><small>BigWin1CR Promotions</small></div>
+        <span class="rw-topbar-pill"><b>${activeCount}</b> ACTIVE</span>
+      </div>
+      <div class="rw-promo-hero">
+        <img class="rw-promo-hero-art" src="/img/rewards/promo-banner.webp" alt="Promotions artwork" />
+        <div class="rw-promo-hero-inner">
+          <span class="rw-eyebrow">PROMOTIONS &amp; BONUSES</span>
+          <h1>প্রিমিয়াম <span class="g">প্রমোশন</span></h1>
+          <p>ডেমো বোনাস অফার — ক্লেইম করলে ডেমো ব্যালেন্সে বোনাস যোগ হবে (সর্বোচ্চ ৳১,০০০ প্রতি অফার, ডেমো ক্যাপ)।</p>
+          <div class="rw-promo-hero-stats">
+            <span>${activeCount} টি সক্রিয় অফার</span>
+            <span>মোট ৳${fmtMoney(totalBonus, 0)} বোনাস</span>
+            <span>DEMO</span>
+          </div>
         </div>
-        <div class="promo-meta">
-          <span class="badge badge-violet">বোনাস ${fmtMoney(p.bonus, 0)}</span>
-          <span class="badge">Wagering ${p.wagering}x</span>
-          <span class="badge badge-demo">DEMO</span>
-          <button class="btn ${p.claimed ? '' : 'btn-primary'} btn-sm" style="margin-left:auto" data-claim="${esc(p.id)}" ${p.claimed ? 'disabled' : ''}>${p.claimed ? 'Claimed' : '🎁 Claim bonus'}</button>
-        </div>
-      </article>`).join('')}
-    </div>
-    <div class="alert alert-demo mt-3"><span>🧪</span><div><strong>Demo promotions:</strong> সব অফার, বোনাস ও শর্ত ডেমো ডেটা। আসল প্রমোশন ক্যাম্পেইন Agsoft merchant admin (<span class="mono">${esc(state.meta?.nodeLabel || 'admin')}</span> সংক্রান্ত নয়) থেকে পরিচালিত হবে।</div></div>`;
+      </div>
+      <div class="rw-promo-grid">
+        ${promos.map((p, i) => `<article class="rw-promo-card ${p.claimed ? 'is-claimed' : ''}">
+          <div class="rw-promo-top">
+            <img class="rw-promo-art" src="${promoArt[i % promoArt.length]}" alt="${esc(p.title)} artwork" loading="lazy" />
+            <div class="rw-promo-titles">
+              <h3>${esc(p.title)}</h3>
+              <div class="bn">${esc(p.titleBn)}</div>
+            </div>
+            <span class="rw-promo-badge ${p.claimed ? 'claimed' : ''}">${p.claimed ? '✓ CLAIMED' : 'ACTIVE'}</span>
+          </div>
+          <div class="rw-promo-amount">৳${fmtMoney(p.bonus, 0)} <small>বোনাস</small></div>
+          <p class="rw-promo-desc">${esc(p.desc)}</p>
+          <p class="rw-promo-desc-bn">${esc(p.descBn)}</p>
+          <div class="rw-promo-meta">
+            <span class="rw-chip violet">Wagering ${p.wagering}x</span>
+            <span class="rw-chip gold">DEMO</span>
+          </div>
+          <div class="rw-promo-foot">
+            <button class="rw-btn ${p.claimed ? '' : 'rw-btn-gold'}" data-claim="${esc(p.id)}" ${p.claimed ? 'disabled' : ''}>${p.claimed ? '✓ Claimed' : 'বোনাস ক্লেইম করুন'}</button>
+          </div>
+        </article>`).join('')}
+      </div>
+      <div class="rw-note" style="margin-top:12px"><span class="ico">ℹ</span><div><b>Demo promotions:</b> সব অফার, বোনাস ও শর্ত ডেমো ডেটা। আসল প্রমোশন ক্যাম্পেইন Agsoft merchant admin (${esc(state.meta?.nodeLabel || 'admin')} সংক্রান্ত নয়) থেকে পরিচালিত হবে।</div></div>
+    </div>`;
   $('#app').innerHTML = shell('promotions', view);
   $$('[data-claim]').forEach((btn) => btn.addEventListener('click', async () => {
     btn.disabled = true; btn.innerHTML = '<span class="spinner"></span>';
@@ -1263,7 +1290,7 @@ async function renderPromotions() {
       toast(`বোনাস যোগ হয়েছে: ${fmtMoney(r.claim.amount)} (ডেমো)`, 'success');
       updateBalanceChip(r.balance);
       await renderPromotions();
-    } catch (e) { toast(e.message, 'error'); btn.disabled = false; btn.textContent = '🎁 Claim bonus'; }
+    } catch (e) { toast(e.message, 'error'); btn.disabled = false; btn.textContent = 'বোনাস ক্লেইম করুন'; }
   }));
 }
 
