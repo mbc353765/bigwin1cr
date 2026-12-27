@@ -47,6 +47,9 @@ function normalize(s) {
   for (const k of ['players', 'games', 'transactions', 'bets', 'promotions', 'promoClaims', 'sessions', 'audit', 'announcements']) {
     if (!Array.isArray(s[k])) s[k] = [];
   }
+  if (!Array.isArray(s.liveProviders)) s.liveProviders = [];
+  if (!Array.isArray(s.liveCategories)) s.liveCategories = [];
+  if (s.lastSync === undefined) s.lastSync = null;
   // Per-player limits, notes and tags (added later; defaults keep older stores working).
   for (const p of s.players) {
     if (!p.limits || typeof p.limits !== 'object') {
@@ -98,12 +101,16 @@ function normalize(s) {
     s.meta.migrated = true;
   }
   // Migration: make sure every game in the seed catalog exists in the store (new titles are appended).
-  const known = new Set(s.games.map((g) => g.name));
-  const missing = buildGames().filter((g) => !known.has(g.name));
-  if (missing.length) {
-    const maxSort = s.games.reduce((m, g) => Math.max(m, Number(g.sort) || 0), 0);
-    missing.forEach((g, i) => s.games.push({ ...g, sort: maxSort + (i + 1) * 10 }));
-    s.meta.migrated = true;
+  // Skipped once the live Agsoft catalog has been synced, so demo games never leak into live data.
+  const liveCatalog = s.meta.catalogSource === 'agsoft' || s.games.some((g) => g.source === 'agsoft');
+  if (!liveCatalog) {
+    const known = new Set(s.games.map((g) => g.name));
+    const missing = buildGames().filter((g) => !known.has(g.name));
+    if (missing.length) {
+      const maxSort = s.games.reduce((m, g) => Math.max(m, Number(g.sort) || 0), 0);
+      missing.forEach((g, i) => s.games.push({ ...g, sort: maxSort + (i + 1) * 10 }));
+      s.meta.migrated = true;
+    }
   }
   return s;
 }

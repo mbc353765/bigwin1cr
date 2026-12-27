@@ -50,6 +50,10 @@ function artSlug(g) {
   return ART_BY_ID[g.id] || ART_BY_NAME[String(g.name || '').trim().toLowerCase()] || null;
 }
 function artFor(g) {
+  // Live Agsoft games keep their original provider-hosted cover URL when one is present.
+  if (g?.image && (g.source === 'agsoft' || /^(https?:)?\/\//i.test(g.image))) {
+    return { webp: g.image, png: g.image };
+  }
   const slug = artSlug(g);
   if (slug) return { webp: `/img/home/${slug}.webp`, png: `/img/home/${slug}.png` };
   if (g.image) return { webp: g.image, png: g.image };

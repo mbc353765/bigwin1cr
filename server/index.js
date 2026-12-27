@@ -19,6 +19,9 @@ const PORT = envNum('PORT', 3000);
 const PUBLIC_DIR = path.join(APP_ROOT, 'public');
 const { app, handler } = createApp({ publicDir: PUBLIC_DIR });
 const DEMO_MODE = envBool('DEMO_MODE', true);
+const SYNC_INTERVAL_MS = Math.max(60 * 1000, envNum('AGSOFT_SYNC_INTERVAL_MS', 10 * 60 * 1000));
+const SYNC_MAX_GAMES = Math.min(2000, Math.max(50, envNum('AGSOFT_SYNC_MAX_GAMES', 500)));
+const SYNC_PAGE_SIZE = 50;
 const ADMIN_PASSWORD = env('ADMIN_PASSWORD', 'admin123');
 const ADMIN_PASSWORD_IS_DEFAULT = ADMIN_PASSWORD === 'admin123';
 const CURRENCY = 'BDT';
@@ -118,6 +121,53 @@ function effectiveMode() {
   return DEMO_MODE ? 'demo' : 'live';
 }
 
+const PROVIDER_PALETTE = [
+  ['#f43f5e', '#7c2d12', '🎯'], ['#f59e0b', '#7c2d12', '🐯'], ['#ec4899', '#4c1d95', '🍬'],
+  ['#22d3ee', '#164e63', '🎥'], ['#8b5cf6', '#2e1065', '🎰'], ['#22c55e', '#14532d', '🎮'],
+  ['#fb923c', '#431407', '🔥'], ['#3b82f6', '#1e3a8a', '💎'],
+];
+
+function slugifyProviderName(name) {
+  return String(name || '').toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
+}
+
+function isLiveCatalog(s) {
+  return s.meta?.catalogSource === 'agsoft' || s.games.some((g) => g.source === 'agsoft');
+}
+
+/** Provider cards for lobby/provider pages: live Agsoft providers once synced, static demo list otherwise. */
+function providerMetaForState(s) {
+  if (!isLiveCatalog(s)) return PROVIDERS;
+  const names = new Map();
+  for (const p of (s.liveProviders || [])) {
+    if (p && p.name) names.set(String(p.name).toLowerCase(), p);
+  }
+  for (const g of s.games) {
+    if (g.source === 'agsoft' && g.provider && !names.has(String(g.provider).toLowerCase())) {
+      names.set(String(g.provider).toLowerCase(), { name: g.provider, code: g.providerCode || g.provider, icon: '' });
+    }
+  }
+  const list = [...names.values()];
+  if (!list.length) return PROVIDERS;
+  return list.map((p, i) => {
+    const palette = PROVIDER_PALETTE[i % PROVIDER_PALETTE.length];
+    const slug = slugifyProviderName(p.name) || 'provider-' + (i + 1);
+    const known = PROVIDERS.find((x) => x.slug === slug || x.name.toLowerCase() === String(p.name).toLowerCase());
+    const icon = p.icon && !/^\/\/|https?:\/\//i.test(p.icon) ? p.icon : (known?.icon || palette[2]);
+    return {
+      slug,
+      name: p.name,
+      nameBn: p.nameBn || known?.nameBn || p.name,
+      tagline: known?.tagline || 'Agsoft live provider',
+      taglineBn: known?.taglineBn || 'Agsoft লাইভ প্রোভাইডার',
+      icon,
+      color: known?.color || palette[0],
+      color2: known?.color2 || palette[1],
+      source: 'agsoft',
+    };
+  });
+}
+
 function publicMeta() {
   const cfg = agsoft.getConfig();
   const s = store.getState();
@@ -139,7 +189,8 @@ function publicMeta() {
     minDeposit: s.settings.minDeposit,
     maxWithdraw: s.settings.maxWithdraw,
     categories: CATEGORIES,
-    providers: PROVIDERS,
+    providers: providerMetaForState(s),
+    catalogSource: s.meta?.catalogSource || 'demo',
     live: probe ? {
       reachable: probe.reachable, authVerified: probe.authVerified, code: probe.code, msg: probe.msg,
       checkedAt: probe.checkedAt, node: probe.node,
@@ -198,14 +249,246 @@ const GAME_ART = {
   'Teen Patti': '/img/game-cards.png',
 };
 
+function publicGameImage(g) {
+  const raw = typeof g.image === 'string' ? g.image.trim() : '';
+  if (!raw) return null;
+  // Demo games keep local /img art; live Agsoft games may use provider-hosted http(s) URLs.
+  const isProviderUrl = /^(https?:)?\/\//i.test(raw);
+  const isLocal = /^\/img\/[A-Za-z0-9._\/-]+$/.test(raw);
+  if (isLocal) return raw;
+  if (isProviderUrl && (g.source === 'agsoft' || g.demo === false)) {
+    return raw.startsWith('//') ? 'https:' + raw : raw;
+  }
+  return null;
+}
+
 function gamePublic(g) {
+  const providerImage = publicGameImage(g);
   return {
     id: g.id, code: g.code, name: g.name, nameBn: g.nameBn, provider: g.provider, category: g.category,
     rtp: g.rtp, volatility: g.volatility, icon: g.icon, gradient: g.gradient, badge: g.badge,
-    enabled: g.enabled, sort: g.sort, demo: g.demo, image: g.image || GAME_ART[g.name] || null,
+    enabled: g.enabled, sort: g.sort, demo: Boolean(g.demo), source: g.source || (g.demo === false ? 'agsoft' : 'demo'),
+    image: providerImage || (g.source === 'agsoft' ? null : GAME_ART[g.name] || null),
     popular: Boolean(g.popular), minBet: g.minBet ?? 10, maxBet: g.maxBet ?? 5000,
     featuredJili: g.provider === 'JILI' && Boolean(g.popular),
   };
+}
+
+/* ------------------------------ Agsoft live catalog sync ------------------------------ */
+
+const LIVE_GRADIENTS = [
+  ['#7c5cff', '#1e1b4b'], ['#f43f5e', '#7c2d12'], ['#f59e0b', '#451a03'], ['#22d3ee', '#164e63'],
+  ['#ec4899', '#4c1d95'], ['#22c55e', '#14532d'], ['#fb923c', '#431407'], ['#3b82f6', '#1e3a8a'],
+];
+
+function gradientForProvider(name) {
+  const str = String(name || 'agsoft');
+  let h = 0;
+  for (let i = 0; i < str.length; i++) h = (h * 31 + str.charCodeAt(i)) >>> 0;
+  return LIVE_GRADIENTS[h % LIVE_GRADIENTS.length];
+}
+
+function makeLiveGameId(code, used) {
+  let base = 'ag-' + String(code || 'game').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
+  if (base === 'ag-') base = 'ag-game';
+  let id = base;
+  let n = 2;
+  while (used.has(id)) { id = base + '-' + n; n += 1; }
+  used.add(id);
+  return id;
+}
+
+let syncInFlight = null;
+
+async function syncFromAgsoft(trigger = 'manual') {
+  const started = Date.now();
+  const at = nowIso();
+  const s = store.getState();
+  const cfg = agsoft.getConfig();
+
+  const finish = (result) => {
+    const prev = s.lastSync || null;
+    const info = {
+      at: nowIso(),
+      trigger,
+      ok: Boolean(result.ok),
+      games: result.games ?? 0,
+      providers: result.providers ?? 0,
+      categories: result.categories ?? 0,
+      pages: result.pages ?? 0,
+      code: result.code ?? null,
+      msg: result.msg || '',
+      error: result.error || null,
+      node: result.node || s.settings.node,
+      durationMs: Date.now() - started,
+      lastSuccessAt: result.ok ? nowIso() : (prev?.lastSuccessAt || null),
+    };
+    s.lastSync = info;
+    try {
+      store.addAudit('system', result.ok ? 'provider_sync' : 'provider_sync_failed', result.ok
+        ? `${info.games} games, ${info.providers} providers, ${info.categories} categories from Agsoft (${trigger})`
+        : `${info.error || 'sync_failed'}${info.code ? ' code=' + info.code : ''} — existing catalog kept (${trigger})`);
+      store.save();
+    } catch (err) {
+      console.warn('[agsoft] could not persist sync result:', err.message);
+    }
+    return { ...info, synced: Boolean(result.ok) };
+  };
+
+  if (!cfg.credentialsPresent) {
+    return finish({ ok: false, error: 'missing_credentials', code: null, msg: 'Agsoft credentials are not configured' });
+  }
+
+  // 1) Paginate /game/v5/games until all pages (or the safety cap).
+  const rawGames = [];
+  const seenCodes = new Set();
+  let total = null;
+  let pages = 0;
+  let lastNode = cfg.node;
+  const MAX_PAGES = Math.ceil(SYNC_MAX_GAMES / 10) + 1;
+
+  for (let pageNum = 1; pageNum <= MAX_PAGES && rawGames.length < SYNC_MAX_GAMES; pageNum += 1) {
+    const res = await agsoft.listGames({ pageNum, pageSize: SYNC_PAGE_SIZE });
+    if (res.node) lastNode = res.node;
+    if (!res.ok) {
+      return finish({ ok: false, error: res.error || 'agsoft_error', code: res.code || null, msg: res.msg || '', pages, node: lastNode });
+    }
+    pages = pageNum;
+    const parsed = agsoft.extractAgsoftList(res.data);
+    if (Number.isFinite(parsed.total)) total = parsed.total;
+    const list = parsed.list;
+    if (!list.length) break;
+    let added = 0;
+    for (const item of list) {
+      const mapped = agsoft.mapAgsoftGame(item);
+      if (!mapped) continue;
+      const key = String(mapped.code || mapped.name).toLowerCase();
+      if (seenCodes.has(key)) continue;
+      seenCodes.add(key);
+      rawGames.push(mapped);
+      added += 1;
+      if (rawGames.length >= SYNC_MAX_GAMES) break;
+    }
+    if (added === 0) break;
+    if (total !== null && rawGames.length >= total) break;
+    if (total === null && list.length < SYNC_PAGE_SIZE) break;
+  }
+
+  if (!rawGames.length) {
+    return finish({ ok: false, error: 'empty_game_list', code: null, msg: 'Agsoft returned no games — existing catalog kept', pages, node: lastNode });
+  }
+
+  // 2) Providers + categories (best effort; failures keep the previous/games-derived data).
+  let liveProviders = [];
+  try {
+    const provRes = await agsoft.listProviders();
+    if (provRes.ok) {
+      const parsed = agsoft.extractAgsoftList(provRes.data);
+      liveProviders = parsed.list.map(agsoft.mapAgsoftProvider).filter(Boolean);
+    } else if (provRes.code) {
+      console.warn(`[agsoft] providers list failed code=${provRes.code} — deriving providers from games`);
+    }
+  } catch (err) {
+    console.warn('[agsoft] providers list error:', err.message);
+  }
+  const providerNames = new Set(liveProviders.map((p) => String(p.name).toLowerCase()));
+  for (const g of rawGames) {
+    const key = String(g.provider || '').toLowerCase();
+    if (!key || providerNames.has(key)) continue;
+    providerNames.add(key);
+    liveProviders.push({
+      name: g.provider, code: g.providerCode || g.provider, nameBn: '', image: '', icon: '',
+      online: true, sort: null, derived: true,
+    });
+  }
+  // Keep provider ordering stable/deterministic when the API supplies sort.
+  liveProviders.sort((a, b) => {
+    const sa = Number.isFinite(a.sort) ? a.sort : Number.MAX_SAFE_INTEGER;
+    const sb = Number.isFinite(b.sort) ? b.sort : Number.MAX_SAFE_INTEGER;
+    return sa - sb || String(a.name).localeCompare(String(b.name));
+  });
+
+  let liveCategories = [];
+  try {
+    const catRes = await agsoft.listCategories();
+    if (catRes.ok) {
+      const parsed = agsoft.extractAgsoftList(catRes.data);
+      liveCategories = parsed.list.map(agsoft.mapAgsoftCategory).filter(Boolean);
+    } else if (catRes.code) {
+      console.warn(`[agsoft] categories list failed code=${catRes.code} — using normalized game categories`);
+    }
+  } catch (err) {
+    console.warn('[agsoft] categories list error:', err.message);
+  }
+
+  // 3) Replace the catalog with live games, preserving admin flags for previously synced games (by code).
+  const prevLive = new Map();
+  for (const g of s.games) {
+    if (g.source === 'agsoft' && g.code) prevLive.set(String(g.code).toLowerCase(), g);
+  }
+  const usedIds = new Set();
+  for (const prev of prevLive.values()) if (prev.id) usedIds.add(prev.id);
+
+  const nextGames = rawGames.map((g, i) => {
+    const prev = prevLive.get(String(g.code).toLowerCase());
+    const id = prev?.id || makeLiveGameId(g.code || g.name, usedIds);
+    if (prev?.id) usedIds.add(prev.id);
+    const provider = g.provider || prev?.provider || 'Agsoft';
+    const providerImage = g.image || (prev?.image && /^(\/img\/|https?:\/\/|\/\/)/i.test(prev.image) ? prev.image : null);
+    return {
+      id,
+      code: g.code,
+      name: g.name,
+      nameBn: g.nameBn || prev?.nameBn || g.name,
+      provider,
+      providerCode: g.providerCode || prev?.providerCode || '',
+      category: g.category || prev?.category || 'slots',
+      rtp: g.rtp ?? prev?.rtp ?? 96,
+      volatility: prev?.volatility || 'medium',
+      icon: g.icon || prev?.icon || '🎮',
+      gradient: prev?.gradient || gradientForProvider(provider),
+      badge: prev?.badge || '',
+      enabled: g.online === false ? false : (typeof prev?.enabled === 'boolean' ? prev.enabled : true),
+      popular: typeof prev?.popular === 'boolean' ? prev.popular : false,
+      sort: Number.isFinite(g.sort) ? g.sort : (typeof prev?.sort === 'number' ? prev.sort : (i + 1) * 10),
+      minBet: g.minBet ?? prev?.minBet ?? 10,
+      maxBet: g.maxBet ?? prev?.maxBet ?? 5000,
+      image: providerImage,
+      source: 'agsoft',
+      demo: false,
+      syncedAt: at,
+    };
+  });
+
+  s.games = nextGames;
+  s.liveProviders = liveProviders;
+  s.liveCategories = liveCategories;
+  s.meta.catalogSource = 'agsoft';
+  s.meta.catalogSyncedAt = at;
+  s.meta.migrated = true;
+  return finish({
+    ok: true, games: nextGames.length, providers: liveProviders.length, categories: liveCategories.length,
+    pages, node: lastNode, msg: 'Agsoft catalog synced',
+  });
+}
+
+/** Run a sync guarded against concurrency and exceptions; never throws, never wipes on failure. */
+function runProviderSync(trigger = 'manual') {
+  if (syncInFlight) return syncInFlight;
+  syncInFlight = syncFromAgsoft(trigger)
+    .catch((err) => {
+      const s = store.getState();
+      const info = {
+        at: nowIso(), trigger, ok: false, games: 0, providers: 0, categories: 0, pages: 0,
+        code: null, msg: err?.message || String(err), error: 'sync_exception', node: s.settings.node,
+        durationMs: 0, lastSuccessAt: s.lastSync?.lastSuccessAt || null,
+      };
+      s.lastSync = info;
+      try { store.addAudit('system', 'provider_sync_failed', `sync_exception: ${info.msg} (${trigger}) — existing catalog kept`); store.save(); } catch { /* ignore */ }
+      return { ...info, synced: false };
+    })
+    .finally(() => { syncInFlight = null; });
+  return syncInFlight;
 }
 
 function dayKey(isoStr) {
@@ -473,7 +756,7 @@ app.get('/api/games', requirePlayer, (req, res) => {
   const providerCounts = {};
   for (const g of s.games) if (g.enabled) providerCounts[g.provider] = (providerCounts[g.provider] || 0) + 1;
   const popularCount = s.games.filter((g) => g.enabled && g.popular).length;
-  res.json({ ok: true, data: { games: games.map(gamePublic), total: games.length, providers, providerCounts, popularCount, providerMeta: PROVIDERS, counts, categories: CATEGORIES } });
+  res.json({ ok: true, data: { games: games.map(gamePublic), total: games.length, providers, providerCounts, popularCount, providerMeta: providerMetaForState(s), counts, categories: CATEGORIES } });
 });
 
 app.get('/api/games/:id', requirePlayer, (req, res) => {
@@ -1201,7 +1484,7 @@ app.get('/api/admin/games', requireAdmin, (req, res) => {
   if (status === 'disabled') games = games.filter((g) => !g.enabled);
   games.sort((a, b) => a.sort - b.sort);
   const providerList = [...new Set(s.games.map((g) => g.provider))].sort();
-  res.json({ ok: true, data: { games, total: games.length, categories: CATEGORIES, providers: providerList, providerMeta: PROVIDERS, popularCount: s.games.filter((g) => g.popular).length } });
+  res.json({ ok: true, data: { games, total: games.length, categories: CATEGORIES, providers: providerList, providerMeta: providerMetaForState(s), popularCount: s.games.filter((g) => g.popular).length, sync: s.lastSync || null, demoMode: DEMO_MODE } });
 });
 
 app.patch('/api/admin/games/:id', requireAdmin, (req, res) => {
@@ -1242,7 +1525,9 @@ app.patch('/api/admin/games/:id', requireAdmin, (req, res) => {
   if (body.badge !== undefined) { const v = String(body.badge).trim().toUpperCase().slice(0, 8); if (v !== (g.badge || '')) { g.badge = v; changes.push('badge=' + (v || 'none')); } }
   if (body.image !== undefined) {
     const v = String(body.image || '').trim();
-    if (v && !/^\/img\/[A-Za-z0-9._-]+$/.test(v)) return res.status(400).json({ ok: false, error: 'invalid_image' });
+    const isLocalImg = /^\/img\/[A-Za-z0-9._-]+$/.test(v);
+    const isProviderImg = g.source === 'agsoft' && /^https?:\/\/[^\s]+$/i.test(v);
+    if (v && !isLocalImg && !isProviderImg) return res.status(400).json({ ok: false, error: 'invalid_image' });
     if ((g.image || '') !== v) { g.image = v || null; changes.push('image=' + (v || 'auto')); }
   }
   if (changes.length) {
@@ -1395,6 +1680,9 @@ app.get('/api/admin/settings', requireAdmin, (req, res) => {
       maintenanceMessage: s.settings.maintenanceMessage || '',
       operatorPasswordSet: Boolean(s.settings.operatorPassword),
       provider: liveProbeState(),
+      lastSync: s.lastSync || null,
+      syncIntervalMs: SYNC_INTERVAL_MS,
+      catalogSource: s.meta?.catalogSource || 'demo',
       storeFile: 'data/store.json',
       audit: s.audit.slice(0, 12),
     },
@@ -1444,6 +1732,20 @@ app.post('/api/admin/provider/probe', requireAdmin, async (req, res) => {
   store.addAudit('admin', 'provider_probe', `${probe.node} reachable=${probe.reachable} code=${probe.code} authVerified=${probe.authVerified}`);
   store.save();
   res.json({ ok: true, data: probe });
+});
+
+app.post('/api/admin/provider/sync', requireAdmin, async (req, res) => {
+  if (DEMO_MODE) {
+    return res.status(409).json({
+      ok: false, error: 'demo_mode',
+      message: 'DEMO_MODE=true — live Agsoft sync is disabled in demo mode. Set DEMO_MODE=false to enable it.',
+    });
+  }
+  const result = await runProviderSync('manual');
+  store.addAudit(req.adminRole === 'operator' ? 'operator' : 'admin', result.ok ? 'provider_sync_manual' : 'provider_sync_manual_failed',
+    result.ok ? `${result.games} games, ${result.providers} providers` : `${result.error || 'failed'}${result.code ? ' code=' + result.code : ''}`);
+  store.save();
+  res.json({ ok: true, data: result });
 });
 
 app.post('/api/admin/reset-demo', requireSuperAdmin, (req, res) => {
@@ -1657,6 +1959,23 @@ const server = listen(handler, PORT, () => {
   agsoft.probeLive().then((p) => {
     console.log(`[agsoft] probe node=${p.node} url=${p.nodeUrl} reachable=${p.reachable} http=${p.httpStatus} code=${p.code} authVerified=${p.authVerified} (${p.detail})`);
   }).catch((e) => console.warn('[agsoft] probe failed:', e.message));
+
+  // Live catalog sync: startup (non-blocking) + periodic interval, only when DEMO_MODE=false.
+  if (!DEMO_MODE) {
+    runProviderSync('startup').then((r) => {
+      console.log(r.ok
+        ? `[agsoft] catalog sync ok: ${r.games} games, ${r.providers} providers, ${r.categories} categories (${r.pages} page(s), node=${r.node})`
+        : `[agsoft] catalog sync failed: ${r.error || 'error'}${r.code ? ' code=' + r.code : ''} ${r.msg || ''} — existing catalog kept`);
+    });
+    const syncTimer = setInterval(() => {
+      if (DEMO_MODE) return;
+      runProviderSync('interval').then((r) => {
+        if (r.ok) console.log(`[agsoft] catalog sync ok (interval): ${r.games} games, ${r.providers} providers`);
+        else console.warn(`[agsoft] catalog sync failed (interval): ${r.error || 'error'}${r.code ? ' code=' + r.code : ''} — existing catalog kept`);
+      });
+    }, SYNC_INTERVAL_MS);
+    if (typeof syncTimer.unref === 'function') syncTimer.unref();
+  }
 });
 
 server.on('error', (err) => {

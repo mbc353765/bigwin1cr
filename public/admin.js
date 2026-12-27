@@ -708,6 +708,12 @@ async function renderGames() {
   const q = new URLSearchParams({ search: state.games.search, category: state.games.category, status: state.games.status, provider: state.games.provider, popular: state.games.popular });
   const d = (await api('/admin/games?' + q.toString())).data;
   const cats = d.categories || [];
+  const sync = d.sync || null;
+  const syncText = sync
+    ? (sync.ok
+      ? `শেষ sync: ${fmtDate(sync.at)} · ${fmtNum(sync.games)} games · ${fmtNum(sync.providers)} providers · node ${esc(sync.node || '—')}`
+      : `শেষ sync ব্যর্থ: ${fmtDate(sync.at)} · ${esc(sync.code || sync.error || 'error')}${sync.msg ? ' — ' + esc(sync.msg) : ''} · আগের ডেটা অপরিবর্তিত`)
+    : 'এখনো Agsoft sync হয়নি';
   const content = `
     <div class="toolbar">
       <div class="search-box"><span class="icon">🔍</span><input class="input" id="gameSearch" placeholder="গেম, প্রোভাইডার বা কোড…" value="${esc(state.games.search)}" /></div>
@@ -731,6 +737,15 @@ async function renderGames() {
         <button class="btn btn-sm btn-primary" data-bulk-game="popular">🔥 Popular</button>
         <button class="btn btn-sm" data-bulk-game="unpopular">Popular নয়</button>
         <button class="btn btn-sm btn-violet" data-bulk-game="feature-jili">🎯 Feature JILI</button>
+      </div>
+    </div>
+    <div class="card tight mb-2">
+      <div class="row wrap between" style="gap:8px">
+        <div class="row wrap" style="gap:8px">
+          <button class="btn btn-sm btn-cyan" id="syncGamesBtn">🔄 Sync games from Agsoft</button>
+          <span class="muted small" id="syncInfo">${syncText}</span>
+        </div>
+        <span class="muted small">${d.demoMode ? 'DEMO_MODE=true — live sync নিষ্ক্রিয়' : 'DEMO_MODE=false — Agsoft live catalog'}</span>
       </div>
     </div>
     <div class="alert alert-demo mb-2 small"><span>🔥</span><div><strong>Popular নিয়ন্ত্রণ:</strong> যে গেমে <b>Popular</b> সুইচ চালু থাকবে সেটি প্রোভাইডার পেজের (যেমন JILI) “Popular” সেকশনে সবার আগে দেখাবে এবং লবিতেও উপরে থাকবে। <b>Super Ace (g014)</b> ডিফল্টে enabled + popular + pinned first। <b>Disabled</b> গেম প্লেয়ারে দেখাবে না (যেমন Cai Shen Fishing)।</div></div>
@@ -804,6 +819,21 @@ async function renderGames() {
       toast(`${r.changed} টি গেম আপডেট হয়েছে`, 'success'); await render();
     } catch (e) { toast(e.message, 'error'); }
   }));
+  const syncBtn = $('#syncGamesBtn');
+  if (syncBtn) syncBtn.addEventListener('click', async () => {
+    syncBtn.disabled = true;
+    syncBtn.innerHTML = '<span class="spinner"></span> Syncing…';
+    try {
+      const r = (await api('/admin/provider/sync', { method: 'POST', body: {} })).data;
+      if (r.ok) toast(`Agsoft sync সফল: ${fmtNum(r.games)} টি গেম, ${fmtNum(r.providers)} প্রোভাইডার`, 'success');
+      else toast(`Sync ব্যর্থ: ${r.code || r.error || 'unknown'}${r.msg ? ' — ' + r.msg : ''}`, 'error');
+      await render();
+    } catch (err) {
+      toast(err.message, 'error');
+      syncBtn.disabled = false;
+      syncBtn.textContent = '🔄 Sync games from Agsoft';
+    }
+  });
 }
 
 const GAME_THUMBS = ['/img/game-tiger.png', '/img/game-candy.png', '/img/game-olympus.png', '/img/game-fish.png', '/img/game-roulette.png', '/img/game-crash.png', '/img/game-plinko.png', '/img/game-dragon.png', '/img/game-cards.png', '/img/hero-banner.png', '/img/cat-slots.jpg', '/img/cat-fish.jpg', '/img/cat-live.jpg', '/img/cat-table.jpg', '/img/cat-crash.jpg', '/img/cat-arcade.jpg'];
@@ -984,9 +1014,13 @@ async function renderSettings() {
           <div class="kv-row"><span>Response message</span><b>${esc(p?.msg || '—')}</b></div>
           <div class="kv-row"><span>Signed auth verified</span><b>${p?.authVerified ? '✅ verified (C10000)' : '❌ যাচাই হয়নি'}</b></div>
           <div class="kv-row"><span>Checked at</span><b>${esc(fmtDate(p?.checkedAt))}</b></div>
+          <div class="kv-row"><span>Last game sync</span><b>${d.lastSync ? (d.lastSync.ok ? `✅ ${esc(fmtDate(d.lastSync.at))} · ${fmtNum(d.lastSync.games)} games · ${fmtNum(d.lastSync.providers)} providers` : `❌ ${esc(fmtDate(d.lastSync.at))} · ${esc(d.lastSync.code || d.lastSync.error || 'error')}`) : '—'}</b></div>
+          <div class="kv-row"><span>Sync message</span><b>${esc(d.lastSync ? (d.lastSync.ok ? (d.lastSync.msg || '—') : (d.lastSync.msg || '—')) : '—')}</b></div>
+          <div class="kv-row"><span>Catalog source</span><b>${esc(d.catalogSource || 'demo')}${d.lastSync?.trigger ? ` · ${esc(d.lastSync.trigger)}` : ''}</b></div>
           <div class="alert mt-2 small"><span>ℹ️</span><div>লাইভ রিকোয়েস্ট V5 নিয়মে সাইন হয়: <span class="mono">HMAC-SHA256(merchantCode + timestamp + nonce + "HmacSHA256" + body)</span>। বর্তমানে Agsoft <span class="mono">C10003 (invalid request header)</span> ফেরত দেয় — অর্থাৎ এই ক্রেডেনশিয়ালের জন্য প্রয়োজনীয় header configuration (যেমন <span class="mono">X-CONTENT-PROCESSING-TYPE</span>-এর সঠিক মান) Agsoft থেকে নিশ্চিত করতে হবে। ততক্ষণ DEMO_MODE=true।</div></div>
           <div class="row wrap mt-2">
             <button class="btn btn-cyan btn-sm" id="probeBtn">🔎 এখনই প্রোব করুন</button>
+            <button class="btn btn-cyan btn-sm" id="syncSettingsBtn">🔄 Sync games from Agsoft</button>
             <button class="btn btn-danger btn-sm" id="resetDemoBtn" ${isSuper() ? '' : 'disabled title="Super admin only"'}>♻️ ডেমো ডেটা রিসেট</button>
           </div>
         </div>
@@ -1022,6 +1056,15 @@ async function renderSettings() {
       await loadMeta();
       await render();
     } catch (err) { toast(err.message, 'error'); btn.disabled = false; btn.textContent = '🔎 এখনই প্রোব করুন'; }
+  });
+  $('#syncSettingsBtn').addEventListener('click', async () => {
+    const btn = $('#syncSettingsBtn'); btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> Syncing…';
+    try {
+      const r = (await api('/admin/provider/sync', { method: 'POST', body: {} })).data;
+      if (r.ok) toast(`Agsoft sync সফল: ${fmtNum(r.games)} টি গেম, ${fmtNum(r.providers)} প্রোভাইডার`, 'success');
+      else toast(`Sync ব্যর্থ: ${r.code || r.error || 'unknown'}${r.msg ? ' — ' + r.msg : ''}`, 'error');
+      await render();
+    } catch (err) { toast(err.message, 'error'); btn.disabled = false; btn.textContent = '🔄 Sync games from Agsoft'; }
   });
   $('#resetDemoBtn').addEventListener('click', () => {
     modal({

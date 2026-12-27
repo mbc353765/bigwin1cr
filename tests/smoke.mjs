@@ -240,6 +240,32 @@ try {
   r = await call('/api/admin/settings', { method: 'PUT', token: aToken, body: { feeRate: 6, node: 'asia', walletMode: 'single' } });
   check('PUT settings restored', r.status === 200 && r.json.data.settings.feeRate === 6 && r.json.data.settings.node === 'asia');
 
+  console.log('\n[9b] Live Agsoft sync path (demo guard + defensive mapping)');
+  r = await call('/api/admin/provider/sync', { method: 'POST', body: {} });
+  check('POST /api/admin/provider/sync without token → 401', r.status === 401, `HTTP ${r.status}`);
+  const beforeSyncCount = (await call('/api/admin/games', { token: aToken })).json.data.total;
+  r = await call('/api/admin/provider/sync', { method: 'POST', token: aToken, body: {} });
+  check('sync endpoint refused in DEMO_MODE=true → 409 demo_mode', r.status === 409 && r.json?.error === 'demo_mode', `HTTP ${r.status} error=${r.json?.error}`);
+  const afterSyncGames = (await call('/api/admin/games', { token: aToken })).json.data;
+  check('demo catalog untouched after refused sync', afterSyncGames.total === beforeSyncCount && afterSyncGames.sync === null && afterSyncGames.demoMode === true, `games=${afterSyncGames.total} sync=${JSON.stringify(afterSyncGames.sync)}`);
+  r = await call('/api/admin/settings', { token: aToken });
+  check('admin settings exposes lastSync + syncIntervalMs', r.status === 200 && 'lastSync' in r.json.data && typeof r.json.data.syncIntervalMs === 'number' && r.json.data.syncIntervalMs >= 60000, `interval=${r.json?.data?.syncIntervalMs}`);
+  r = await call('/api/games', { token: pToken });
+  check('demo lobby providerMeta unchanged', Array.isArray(r.json.data.providerMeta) && r.json.data.providerMeta.length === 4 && r.json.data.providerMeta[0].name === 'JILI', `providers=${r.json?.data?.providerMeta?.map((p) => p.name).join(',')}`);
+  const ag = await import('../provider/agsoft.js');
+  const m1 = ag.mapAgsoftGame({ gameCode: 'SA001', gameName: 'Super Ace', providerName: 'JILI', categoryName: 'Slot', iconUrl: 'https://cdn.example.com/sa.png', status: 1, sortOrder: 5 });
+  check('mapAgsoftGame maps code/name/provider/category/image/online/sort', m1?.code === 'SA001' && m1.name === 'Super Ace' && m1.provider === 'JILI' && m1.category === 'slots' && m1.image === 'https://cdn.example.com/sa.png' && m1.online === true && m1.sort === 5, JSON.stringify(m1));
+  const m2 = ag.mapAgsoftGame({ code: 'FISH1', title: 'Fish Hunter', provider: { providerName: 'BG' }, gameType: 'Fishing', cover: '//cdn.example.com/f.jpg', online: 0 });
+  check('mapAgsoftGame fallbacks (title/provider object/cover/offline)', m2?.name === 'Fish Hunter' && m2.provider === 'BG' && m2.category === 'fish' && m2.image === 'https://cdn.example.com/f.jpg' && m2.online === false, JSON.stringify(m2));
+  const m3 = ag.mapAgsoftProvider({ providerName: 'PGSoft', providerCode: 'PG', logoUrl: 'https://cdn.example.com/pg.png', status: 'ONLINE' });
+  check('mapAgsoftProvider maps name/code/logo', m3?.name === 'PGSoft' && m3.code === 'PG' && m3.image === 'https://cdn.example.com/pg.png' && m3.online === true, JSON.stringify(m3));
+  const m4 = ag.mapAgsoftCategory({ categoryName: 'Live Casino', categoryCode: 'LC' });
+  check('mapAgsoftCategory maps to app category', m4?.name === 'Live Casino' && m4.appCategory === 'live', JSON.stringify(m4));
+  const ex = ag.extractAgsoftList({ code: 'C10000', data: { list: [{ gameCode: 'A' }], total: 1 } });
+  check('extractAgsoftList handles envelope + total', ex.list.length === 1 && ex.total === 1, JSON.stringify({ total: ex.total }));
+  const ex2 = ag.extractAgsoftList({ records: [{ gameCode: 'B' }], totalCount: 3, pageNum: 1, pageSize: 50 });
+  check('extractAgsoftList handles records/totalCount', ex2.list.length === 1 && ex2.total === 3, JSON.stringify({ total: ex2.total, pageSize: ex2.pageSize }));
+
   console.log('\n[10] Persistence across restart');
   // Make a persisted change, restart, verify, then restore.
   await call('/api/admin/games/g002', { method: 'PATCH', token: aToken, body: { popular: false } });

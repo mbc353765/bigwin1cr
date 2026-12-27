@@ -229,6 +229,217 @@ export function getLastProbe() {
   return lastProbe;
 }
 
+
+/* ------------------------------------------------------------------ */
+/* Defensive payload mapping (live payload shapes are not yet known)  */
+/* ------------------------------------------------------------------ */
+
+function pickValue(obj, keys) {
+  if (!obj || typeof obj !== 'object') return undefined;
+  for (const k of keys) {
+    const v = obj[k];
+    if (v !== undefined && v !== null && v !== '') return v;
+  }
+  return undefined;
+}
+
+function firstString(obj, keys) {
+  const v = pickValue(obj, keys);
+  if (v === undefined || v === null || typeof v === 'object') return '';
+  return String(v).trim();
+}
+
+function isImageUrl(v) {
+  return typeof v === 'string' && /^(\/\/|https?:\/\/|\/)/i.test(v.trim());
+}
+
+function pickImageUrl(obj, keys) {
+  if (!obj || typeof obj !== 'object') return '';
+  for (const k of keys) {
+    const v = obj[k];
+    if (isImageUrl(v)) {
+      const s = v.trim();
+      return s.startsWith('//') ? 'https:' + s : s;
+    }
+  }
+  return '';
+}
+
+function truthyFlag(v) {
+  if (typeof v === 'boolean') return v;
+  if (typeof v === 'number') return v > 0;
+  const s = String(v ?? '').trim().toLowerCase();
+  return !['0', 'false', 'no', 'off', 'offline', 'disabled', 'disable', 'inactive', 'down', 'closed', 'maintenance'].includes(s);
+}
+
+/** Map provider status/online flags defensively; unknown status defaults to online. */
+export function mapAgsoftOnline(raw) {
+  if (!raw || typeof raw !== 'object') return true;
+  for (const key of ['online', 'isOnline', 'onLine', 'enabled', 'isEnabled', 'isEnable', 'enable']) {
+    if (raw[key] !== undefined && raw[key] !== null && raw[key] !== '') return truthyFlag(raw[key]);
+  }
+  for (const key of ['offline', 'isOffline', 'disabled', 'isDisabled']) {
+    if (raw[key] !== undefined && raw[key] !== null && raw[key] !== '') return !truthyFlag(raw[key]);
+  }
+  for (const key of ['status', 'gameStatus', 'providerStatus', 'state', 'statusCode', 'statusName']) {
+    if (raw[key] === undefined || raw[key] === null || raw[key] === '') continue;
+    const s = String(raw[key]).trim().toLowerCase();
+    if (['0', 'false', 'off', 'offline', 'disabled', 'disable', 'inactive', 'down', 'closed', 'maintenance', 'unavailable', 'unenable'].includes(s)) return false;
+    if (['1', 'true', 'on', 'online', 'enabled', 'enable', 'active', 'up', 'open', 'normal', 'available'].includes(s)) return true;
+    if (typeof raw[key] === 'number') return raw[key] > 0;
+    return true;
+  }
+  return true;
+}
+
+/**
+ * Accept an array or a common envelope shape and return { list, total, pageNum, pageSize }.
+ * Handles data being an array, { list/records/rows/games/items/content }, or nested data.
+ */
+export function extractAgsoftList(data, depth = 0) {
+  if (Array.isArray(data)) return { list: data, total: null, pageNum: null, pageSize: null };
+  if (!data || typeof data !== 'object' || depth > 3) return { list: [], total: null, pageNum: null, pageSize: null };
+  let list = null;
+  for (const key of ['list', 'records', 'rows', 'games', 'items', 'content', 'result', 'results', 'data']) {
+    const v = data[key];
+    if (Array.isArray(v)) { list = v; break; }
+  }
+  if (!list) {
+    for (const key of ['list', 'records', 'rows', 'games', 'items', 'content', 'result', 'results', 'data', 'page']) {
+      const v = data[key];
+      if (v && typeof v === 'object' && !Array.isArray(v)) {
+        const nested = extractAgsoftList(v, depth + 1);
+        if (nested.list.length || nested.total !== null) return nested;
+      }
+    }
+    list = [];
+  }
+  const num = (v) => {
+    if (v === undefined || v === null || v === '') return null;
+    const n = Number(v);
+    return Number.isFinite(n) ? n : null;
+  };
+  return {
+    list,
+    total: num(pickValue(data, ['total', 'totalCount', 'totalNum', 'totalSize', 'recordsTotal', 'count'])),
+    pageNum: num(pickValue(data, ['pageNum', 'page', 'current', 'currentPage', 'pageNo'])),
+    pageSize: num(pickValue(data, ['pageSize', 'size', 'limit', 'perPage'])),
+  };
+}
+
+const APP_CATEGORY_IDS = ['slots', 'fish', 'live', 'table', 'crash', 'arcade'];
+const CATEGORY_RULES = [
+  ['fish', /fish|fishing|shoot|hunt/i],
+  ['live', /live|dealer|casino/i],
+  ['table', /table|poker|blackjack|baccarat|roulette|patti|rummy|board|card/i],
+  ['crash', /crash|aviator|jet|rocket|limbo|dive/i],
+  ['arcade', /arcade|mini|dice|mines|plinko|keno|lottery|sport|virtual|puzzle/i],
+  ['slots', /slot|jackpot|reel|spin/i],
+];
+
+/** Normalize an arbitrary Agsoft category label/code to one of the app's category ids. */
+export function normalizeAgsoftCategory(rawCategory, rawName = '') {
+  const raw = String(rawCategory ?? '').trim().toLowerCase();
+  if (APP_CATEGORY_IDS.includes(raw)) return raw;
+  const combined = `${raw} ${String(rawName ?? '').trim().toLowerCase()}`;
+  for (const [id, re] of CATEGORY_RULES) if (re.test(combined)) return id;
+  return 'slots';
+}
+
+/** Map one Agsoft game record to the app's internal game shape (no fabrication). */
+export function mapAgsoftGame(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const code = firstString(raw, ['gameCode', 'code', 'game_code', 'gameId', 'gameNo', 'id']);
+  const name = firstString(raw, ['gameName', 'name', 'game_name', 'title', 'gameTitle', 'gameTitleEn']);
+  if (!code && !name) return null;
+
+  const providerRaw = pickValue(raw, ['providerName', 'provider', 'gameProviderName', 'gameProvider', 'providerCode', 'vendor', 'platform']);
+  let provider = '';
+  let providerCode = firstString(raw, ['providerCode', 'providerId', 'vendorCode', 'gameProviderCode']);
+  if (providerRaw && typeof providerRaw === 'object') {
+    provider = firstString(providerRaw, ['providerName', 'name', 'title', 'code', 'providerCode']);
+    providerCode = providerCode || firstString(providerRaw, ['providerCode', 'code', 'id']);
+  } else if (providerRaw !== undefined) {
+    provider = String(providerRaw).trim();
+  }
+
+  const categoryRaw = pickValue(raw, ['categoryName', 'category', 'gameCategoryName', 'gameCategory', 'categoryCode', 'gameTypeName', 'gameType', 'type']);
+  const categoryText = categoryRaw && typeof categoryRaw === 'object'
+    ? firstString(categoryRaw, ['categoryName', 'name', 'title', 'code', 'categoryCode', 'id'])
+    : String(categoryRaw ?? '').trim();
+
+  const image = pickImageUrl(raw, [
+    'imageUrl', 'iconUrl', 'coverUrl', 'gameImageUrl', 'gameIconUrl', 'gameCoverUrl',
+    'image', 'cover', 'gameImage', 'gameIcon', 'icon', 'picture', 'pic', 'picUrl',
+    'thumbnail', 'thumb', 'thumbUrl', 'logoUrl', 'logo',
+  ]);
+  const iconRaw = firstString(raw, ['icon', 'emoji', 'symbol']);
+  const icon = iconRaw && !isImageUrl(iconRaw) ? [...iconRaw].slice(0, 2).join('') : '';
+
+  const rtpRaw = pickValue(raw, ['rtp', 'rtpRate', 'payoutRate', 'returnRate', 'rtpPercent']);
+  const rtpNum = Number(rtpRaw);
+  const rtp = Number.isFinite(rtpNum) && rtpNum > 0 && rtpNum <= 100 ? Math.round(rtpNum * 100) / 100 : null;
+  const sortRaw = pickValue(raw, ['sort', 'sortOrder', 'order', 'sortNo', 'displayOrder', 'sequence', 'weight', 'priority']);
+  const sortNum = Number(sortRaw);
+  const sort = Number.isFinite(sortNum) ? sortNum : null;
+  const minRaw = Number(pickValue(raw, ['minBet', 'minBetAmount', 'minStake', 'minBetLimit']));
+  const maxRaw = Number(pickValue(raw, ['maxBet', 'maxBetAmount', 'maxStake', 'maxBetLimit']));
+
+  const safeCode = code || name.toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 48);
+  return {
+    code: safeCode,
+    rawCode: code,
+    name: name || code,
+    nameBn: firstString(raw, ['nameBn', 'gameNameBn', 'localName', 'nameLocal']) || '',
+    provider: provider || 'Agsoft',
+    providerCode,
+    category: normalizeAgsoftCategory(categoryText, name || code),
+    categoryRaw: categoryText,
+    image,
+    icon,
+    rtp,
+    sort,
+    minBet: Number.isFinite(minRaw) && minRaw > 0 ? minRaw : null,
+    maxBet: Number.isFinite(maxRaw) && maxRaw > 0 ? maxRaw : null,
+    online: mapAgsoftOnline(raw),
+  };
+}
+
+/** Map one Agsoft provider record to the app's internal provider shape. */
+export function mapAgsoftProvider(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const name = firstString(raw, ['providerName', 'name', 'provider', 'title', 'providerTitle', 'code', 'providerCode']);
+  if (!name) return null;
+  const code = firstString(raw, ['providerCode', 'code', 'providerId', 'id']) || name;
+  const image = pickImageUrl(raw, ['logoUrl', 'iconUrl', 'imageUrl', 'logo', 'icon', 'image', 'cover']);
+  const iconRaw = firstString(raw, ['icon', 'emoji', 'symbol']);
+  const icon = iconRaw && !isImageUrl(iconRaw) ? [...iconRaw].slice(0, 2).join('') : '';
+  const sortRaw = Number(pickValue(raw, ['sort', 'sortOrder', 'order', 'sortNo', 'displayOrder', 'sequence']));
+  return {
+    name,
+    code,
+    nameBn: firstString(raw, ['nameBn', 'providerNameBn', 'localName']) || '',
+    image,
+    icon,
+    online: mapAgsoftOnline(raw),
+    sort: Number.isFinite(sortRaw) ? sortRaw : null,
+  };
+}
+
+/** Map one Agsoft category record to the app's internal category shape. */
+export function mapAgsoftCategory(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const name = firstString(raw, ['categoryName', 'name', 'category', 'title', 'label', 'categoryCode', 'code', 'id']);
+  if (!name) return null;
+  const code = firstString(raw, ['categoryCode', 'code', 'categoryId', 'id']) || name;
+  return {
+    code,
+    name,
+    appCategory: normalizeAgsoftCategory(name),
+    online: mapAgsoftOnline(raw),
+  };
+}
+
 export async function listProviders() { return request(ENDPOINTS.providers, {}); }
 export async function listCategories() { return request(ENDPOINTS.categories, {}); }
 export async function listGames(params = { pageNum: 1, pageSize: 50 }) { return request(ENDPOINTS.games, params); }
@@ -269,6 +480,7 @@ export default {
   NODES, ENDPOINTS, ERROR_CODES,
   getConfig, nodeUrl, setNode, getNodeOverride, maskSecret, maskMerchantCode,
   signV5, buildSignedHeaders, request, probeLive, getLastProbe,
+  mapAgsoftGame, mapAgsoftProvider, mapAgsoftCategory, normalizeAgsoftCategory, mapAgsoftOnline, extractAgsoftList,
   listProviders, listCategories, listGames, listRecords, launchGame, forceLogout,
   cashBalance, cashTransaction, cashDeposit, cashWithdraw,
 };
