@@ -1,7 +1,7 @@
 /* BigWin1CR — player-facing SPA (vanilla JS, hash router) */
 import { renderPayPage } from './pay.js';
 import { renderBonuses } from './bonuses.js';
-import { bwShell, bwCard, bindCards, renderHomeLobby, initHome, paintBalance, recordRecent, providerLogoCode } from './home.js';
+import { bwShell, bwCard, bindCards, renderHomeLobby, initHome, paintBalance, recordRecent, providerLogoCode, providerBrand, bwIcon } from './home.js';
 import { renderVipPage, initVipBadge, refreshVipBadge } from './vip.js';
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -280,33 +280,44 @@ async function renderProvider(slug) {
   const isJili = p.slug === 'jili';
   const meta = state.meta || {};
   const provLogo = providerLogoCode({ name: p.name, slug: p.slug });
+  const brand = providerBrand(p);
 
   const view = `
     <div class="row mb-2"><a class="btn btn-ghost btn-sm" href="#/lobby">← লবি / Lobby</a><span class="muted small">Provider / প্রোভাইডার</span></div>
-    <section class="provider-hero" style="--pc:${esc(p.color)};--pc2:${esc(p.color2)}">
-      <div class="ph-icon">${provLogo ? `<img src="/img/ag/provider/${esc(provLogo)}.webp" alt="" loading="lazy" decoding="async" onerror="this.remove()" />` : esc(p.icon)}</div>
+    <section class="provider-hero" style="--pc:${esc(brand)};--pc2:${esc(p.color2 || '#1e1b4b')}">
+      <div class="ph-icon${provLogo ? ' has-logo' : ''}">
+        ${provLogo ? `<img src="/img/ag/provider/${esc(provLogo)}.webp" alt="" loading="lazy" decoding="async" onerror="this.closest('.ph-icon').classList.remove('has-logo');this.remove()" />` : ''}
+        <span class="ph-emoji" aria-hidden="true">${esc(p.icon || '🎮')}</span>
+      </div>
       <div class="grow">
-        <div class="eyebrow">${isJili ? '🎯 DEDICATED PROVIDER PAGE' : 'PROVIDER'} · ${fmtNum(games.length)} GAMES</div>
-        <h1>${esc(p.name)} <span>${esc(p.nameBn || '')}</span></h1>
+        <div class="eyebrow">${isJili ? 'DEDICATED PROVIDER PAGE' : 'PROVIDER'} · ${fmtNum(games.length)} GAMES</div>
+        <h1>${esc(p.name)}${p.nameBn && p.nameBn !== p.name ? ` <span>${esc(p.nameBn)}</span>` : ''}</h1>
         <p>${esc(p.taglineBn || '')} — ${esc(p.tagline || '')}</p>
         <div class="row wrap gap-sm mt-1">
-          <span class="badge badge-gold">🔥 ${popular.length} popular</span>
+          <span class="badge badge-gold">${bwIcon('flame')} ${popular.length} popular</span>
           <span class="badge">${fmtNum(rest.length)} more games</span>
           ${meta.demoMode ? '<span class="badge badge-demo">DEMO CATALOG</span>' : ''}
         </div>
       </div>
     </section>
     <div class="chip-scroll mb-2">
-      ${allProviders.map((x) => `<a class="chip ${x.slug === p.slug ? 'active' : ''}" href="#/provider/${esc(x.slug)}">${esc(x.icon)} ${esc(x.name)} <span class="count">${fmtNum(data.providerCounts?.[x.name] ?? 0)}</span></a>`).join('')}
+      ${allProviders.map((x) => {
+        const chipLogo = providerLogoCode(x);
+        return `<a class="chip ${x.slug === p.slug ? 'active' : ''}" href="#/provider/${esc(x.slug)}" style="--pc:${esc(providerBrand(x))}">
+          <span class="chip-logo${chipLogo ? ' has-logo' : ''}" aria-hidden="true">${chipLogo ? `<img src="/img/ag/provider/${esc(chipLogo)}.webp" alt="" loading="lazy" decoding="async" onerror="this.parentElement.classList.remove('has-logo');this.remove()" />` : ''}<span class="chip-emoji">${esc(x.icon || '🎮')}</span></span>
+          ${esc(x.name)} <span class="count">${fmtNum(data.providerCounts?.[x.name] ?? 0)}</span></a>`;
+      }).join('')}
     </div>
 
-    <div class="section-head"><h2>🔥 Popular <span class="count">জনপ্রিয় ${esc(p.name)} গেম</span></h2><span class="muted small">অ্যাডমিন প্যানেল থেকে নিয়ন্ত্রিত</span></div>
-    ${popular.length ? `<div class="bw-grid" id="popularGrid">${popular.map(gameCard).join('')}</div>` : `<div class="empty-state"><div class="big">🔥</div><b>এই মুহূর্তে কোনো popular গেম নেই</b>অ্যাডমিন <span class="mono">Games → Popular</span> থেকে টগল করে যোগ করতে পারেন।</div>`}
+    <div class="section-head"><h2><span class="sec-ico">${bwIcon('flame')}</span>Popular <span class="count">জনপ্রিয় ${esc(p.name)} গেম</span></h2><span class="muted small">অ্যাডমিন প্যানেল থেকে নিয়ন্ত্রিত</span></div>
+    ${popular.length ? `<div class="bw-grid" id="popularGrid">${popular.map(gameCard).join('')}</div>` : `<div class="empty-state"><div class="big">${bwIcon('flame')}</div><b>এই মুহূর্তে কোনো popular গেম নেই</b>অ্যাডমিন <span class="mono">Games → Popular</span> থেকে টগল করে যোগ করতে পারেন।</div>`}
 
-    <div class="section-head"><h2>${isJili ? '🎮 সব JILI গেম' : '🎮 আরও গেম'} <span class="count">${rest.length} games</span></h2></div>
-    ${rest.length ? `<div class="bw-grid">${rest.map(gameCard).join('')}</div>` : `<div class="empty-state"><div class="big">🎮</div><b>${isJili ? 'সব JILI গেম ইতোমধ্যে Popular সেকশনে আছে' : 'কোনো গেম নেই'}</b></div>`}
+    <div class="section-head"><h2><span class="sec-ico">${bwIcon('gamepad')}</span>${isJili ? 'সব JILI গেম' : 'আরও গেম'} <span class="count">${rest.length} games</span></h2></div>
+    ${rest.length ? `<div class="bw-grid">${rest.map(gameCard).join('')}</div>` : `<div class="empty-state"><div class="big">${bwIcon('gamepad')}</div><b>${isJili ? 'সব JILI গেম ইতোমধ্যে Popular সেকশনে আছে' : 'কোনো গেম নেই'}</b></div>`}
 
-    <div class="alert alert-demo mt-3"><span>🧪</span><div><strong>Demo catalog:</strong> ${esc(p.name)} পেজের গেম তালিকা, Popular ফ্ল্যাগ ও ক্রম ডেমো ডেটাসেট থেকে আসছে। লাইভ মোডে প্রোভাইডার ও গেম তালিকা Agsoft <span class="mono">/game/v5/providers</span> ও <span class="mono">/game/v5/games</span> থেকে আসবে; disabled গেম প্লেয়ারদের কখনো দেখানো হয় না।</div></div>`;
+    ${meta.demoMode === false
+      ? `<div class="alert alert-demo mt-3"><span>${bwIcon('info')}</span><div><strong>Live catalog:</strong> ${esc(p.name)} পেজের গেম তালিকা ও Popular ফ্ল্যাগ Agsoft লাইভ ক্যাটালগ থেকে আসছে; disabled গেম প্লেয়ারদের কখনো দেখানো হয় না।</div></div>`
+      : `<div class="alert alert-demo mt-3"><span>🧪</span><div><strong>Demo catalog:</strong> ${esc(p.name)} পেজের গেম তালিকা, Popular ফ্ল্যাগ ও ক্রম ডেমো ডেটাসেট থেকে আসছে। লাইভ মোডে প্রোভাইডার ও গেম তালিকা Agsoft <span class="mono">/game/v5/providers</span> ও <span class="mono">/game/v5/games</span> থেকে আসবে; disabled গেম প্লেয়ারদের কখনো দেখানো হয় না।</div></div>`}`;
   $('#app').innerHTML = shell('lobby', view);
   bindCards(homeCtx, $('#app'));
 }

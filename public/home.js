@@ -87,13 +87,81 @@ export function providerLogoCode(p) {
   return PROVIDER_LOGO_BY_NAME[name] || PROVIDER_LOGO_BY_NAME[slug] || null;
 }
 
+/* Brand-accurate provider accents (used as subtle borders/glow, never loud fills). */
+const PROVIDER_BRAND = {
+  jili: '#ff4d6d', pgsoft: '#ffb020', 'pocket games soft': '#ffb020',
+  'pragmatic play': '#ec4899', pragmatic: '#ec4899',
+  'wg games': '#14b8a6', wg: '#14b8a6',
+  'cp games': '#f472b6', cp: '#f472b6',
+  jdb: '#3b82f6', fc: '#22c55e', bg: '#2dd4bf',
+  tada: '#a855f7', hsd: '#ff7a1a', evoplay: '#8b5cf6', cq9: '#22d3ee',
+  '3 oaks gaming': '#ef4444', '3 oaks': '#ef4444', oaks: '#ef4444',
+};
+export function providerBrand(p) {
+  const key = String(p?.name || p?.slug || p || '').trim().toLowerCase();
+  return PROVIDER_BRAND[key] || '#7c5cff';
+}
+
+/* Wide wordmark logos need a little more horizontal room than square emblems. */
+const WIDE_LOGO_CODES = new Set(['AG_HOT_BG', 'AG_HOT_HSD', 'HOT_OAKS', 'AG_HOT_JDB', 'AG_HOT_JILI', 'AG_HOT_TADA', 'AG_HOT_WG', 'HOT_CQ9', 'HOT_EVO']);
+
+/* Crisp inline SVG icon set (no external deps, no emoji fonts needed). */
+const BW_SVG_PATHS = {
+  menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
+  gift: '<rect x="3.5" y="8" width="17" height="12" rx="2"/><path d="M3.5 12h17M12 8v12"/><path d="M12 8c-1.5-3-5-3.5-5-1.5S9.5 8 12 8Zm0 0c1.5-3 5-3.5 5-1.5S14.5 8 12 8Z"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  headset: '<path d="M4 14v-2a8 8 0 0 1 16 0v2"/><rect x="2.5" y="13" width="4" height="6.5" rx="1.8"/><rect x="17.5" y="13" width="4" height="6.5" rx="1.8"/><path d="M19.5 19.5a2.5 2.5 0 0 1-2.5 2.5h-3"/>',
+  user: '<circle cx="12" cy="8" r="3.6"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0"/>',
+  eye: '<path d="M2.5 12S6 6 12 6s9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z"/><circle cx="12" cy="12" r="2.6"/>',
+  eyeOff: '<path d="M3 3l18 18"/><path d="M10.6 6.2A9.7 9.7 0 0 1 12 6c6 0 9.5 6 9.5 6a17 17 0 0 1-3 3.6M6.3 7.7A17 17 0 0 0 2.5 12S6 18 12 18c1.3 0 2.5-.3 3.6-.7"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/>',
+  refresh: '<path d="M20 11a8 8 0 0 0-14.5-4M4 4v4h4"/><path d="M4 13a8 8 0 0 0 14.5 4M20 20v-4h-4"/>',
+  swap: '<path d="M4 8h14l-3-3M20 16H6l3 3"/>',
+  chevron: '<path d="M9 6l6 6-6 6"/>',
+  chevronDown: '<path d="M6 9l6 6 6-6"/>',
+  close: '<path d="M6 6l12 12M18 6L6 18"/>',
+  search: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>',
+  copy: '<rect x="8" y="8" width="11" height="11" rx="2.5"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
+  logout: '<path d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4"/><path d="M15 8l4 4-4 4M19 12H9"/>',
+  wallet: '<path d="M4 7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7Z"/><path d="M4 9h16"/><circle cx="16" cy="14" r="1.2" fill="currentColor" stroke="none"/>',
+  history: '<path d="M4 12a8 8 0 1 0 2.3-5.6L4 8.5"/><path d="M4 4v4.5h4.5"/><path d="M12 8v4l2.8 1.7"/>',
+  receipt: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3Z"/><path d="M9 8h6M9 12h6M9 16h4"/>',
+  gamepad: '<path d="M7 8h10a4 4 0 0 1 3.8 5.2l-1 3.3a2 2 0 0 1-3.4.8L14.5 15h-5l-1.9 2.3a2 2 0 0 1-3.4-.8l-1-3.3A4 4 0 0 1 7 8Z"/><path d="M8.5 11v3M7 12.5h3"/><circle cx="16" cy="12" r=".8" fill="currentColor" stroke="none"/><circle cx="17.8" cy="13.6" r=".8" fill="currentColor" stroke="none"/>',
+  layers: '<path d="M12 3l9 5-9 5-9-5 9-5Z"/><path d="M3 12l9 5 9-5M3 16l9 5 9-5"/>',
+  grid: '<rect x="4" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.6"/>',
+  ticket: '<path d="M4 8a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v2.2a1.8 1.8 0 0 0 0 3.6V16a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-2.2a1.8 1.8 0 0 0 0-3.6V8Z"/><path d="M14 6v12" stroke-dasharray="2 2.4"/>',
+  deposit: '<path d="M12 4v10M8 10l4 4 4-4"/><path d="M5 17v2a1.5 1.5 0 0 0 1.5 1.5h11A1.5 1.5 0 0 0 19 19v-2"/>',
+  withdraw: '<path d="M12 15V5M8 9l4-4 4 4"/><path d="M5 17v2a1.5 1.5 0 0 0 1.5 1.5h11A1.5 1.5 0 0 0 19 19v-2"/>',
+  transfer: '<path d="M5 9h14l-3.5-3.5M19 15H5l3.5 3.5"/>',
+  users: '<circle cx="9" cy="8" r="3.2"/><path d="M3 19a6 6 0 0 1 12 0"/><path d="M16 5.5a3 3 0 0 1 0 5.8M17.5 14.2A5 5 0 0 1 21 19"/>',
+  flame: '<path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5Z"/>',
+  heart: '<path d="M12 20s-7-4.4-7-9.5A4.5 4.5 0 0 1 12 7a4.5 4.5 0 0 1 7 3.5C19 15.6 12 20 12 20Z"/>',
+  clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 1.8"/>',
+  slots: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M9 5v14M15 5v14"/><path d="M6 12h.01M12 12h.01M18 12h.01" stroke-width="2.4"/>',
+  fish: '<path d="M3 12c2.8-3.6 6.2-5 9-5 3.4 0 6 2 8 5-2 3-4.6 5-8 5-2.8 0-6.2-1.4-9-5Z"/><path d="M20 12l2-3.2v6.4L20 12Z"/><circle cx="8.2" cy="10.8" r="1" fill="currentColor" stroke="none"/>',
+  live: '<circle cx="12" cy="12" r="8.5"/><path d="M10 8.6l5.2 3.4L10 15.4V8.6Z" fill="currentColor" stroke="none"/>',
+  cards: '<rect x="7" y="4" width="10.5" height="15" rx="2"/><path d="M4.5 7.5v9.7A2.3 2.3 0 0 0 6.8 19.5h7.4"/><path d="M12.2 8.3l2 2.7-2 2.7-2-2.7 2-2.7Z"/>',
+  rocket: '<path d="M12 3c3 1.8 4.7 5.2 4.7 9l-1.9 3.4H9.2L7.3 12C7.3 8.2 9 4.8 12 3Z"/><circle cx="12" cy="9.4" r="1.5"/><path d="M9.2 15.4L7 19l3.3-1M14.8 15.4L17 19l-3.3-1"/>',
+  target: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.8"/><circle cx="12" cy="12" r="1.2" fill="currentColor" stroke="none"/>',
+  gem: '<path d="M6.5 4h11l3 5-8.5 11L3.5 9l3-5Z"/><path d="M3.5 9h17M9 4l3 16M15 4l-3 16"/>',
+  sparkles: '<path d="M12 3l1.7 4.6L18.5 9l-4.8 1.4L12 15l-1.7-4.6L5.5 9l4.8-1.4L12 3Z"/><path d="M18.5 15l.7 1.9 2 .7-2 .7-.7 1.9-.7-1.9-2-.7 2-.7.7-1.9Z"/>',
+  megaphone: '<path d="M4 10v4a1 1 0 0 0 1 1h2l8 4V5L7 9H5a1 1 0 0 0-1 1Z"/><path d="M19 9a4 4 0 0 1 0 6"/>',
+  play: '<path d="M8 5.5l10 6.5-10 6.5v-13Z" fill="currentColor" stroke="none"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01" stroke-width="2.2"/>',
+  send: '<path d="M21 3L10 14M21 3l-7 18-4-7-7-4 18-7Z"/>',
+  flagBD: '<rect x="3" y="5" width="18" height="14" rx="2.5" fill="#006a4e" stroke="none"/><circle cx="10.5" cy="12" r="4" fill="#f42a41" stroke="none"/>',
+};
+export function bwIcon(name, cls = '') {
+  const p = BW_SVG_PATHS[name] || BW_SVG_PATHS.gamepad;
+  return `<svg class="bw-svg ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
+}
+
 /* Vivid provider accents shared by cards, ribbons, hero badges and fallback posters. */
 const PROVIDER_STYLE = {
   jili: ['#ff4d6d', '#7c2d12'], pgsoft: ['#ffb020', '#7c2d12'], 'pragmatic play': ['#ec4899', '#4c1d95'],
-  pragmatic: ['#ec4899', '#4c1d95'], evoplay: ['#ef4444', '#7f1d1d'], cq9: ['#22d3ee', '#164e63'],
-  '3 oaks gaming': ['#22c55e', '#14532d'], 'wg games': ['#8b5cf6', '#2e1065'], 'cp games': ['#f97316', '#7c2d12'],
-  tada: ['#3b82f6', '#1e3a8a'], jdb: ['#eab308', '#713f12'], fc: ['#ef4444', '#7f1d1d'],
-  bg: ['#14b8a6', '#134e4a'], hsd: ['#a855f7', '#4c1d95'],
+  pragmatic: ['#ec4899', '#4c1d95'], evoplay: ['#8b5cf6', '#4c1d95'], cq9: ['#22d3ee', '#164e63'],
+  '3 oaks gaming': ['#ef4444', '#7f1d1d'], 'wg games': ['#14b8a6', '#134e4a'], 'cp games': ['#f472b6', '#9d174d'],
+  tada: ['#a855f7', '#4c1d95'], jdb: ['#3b82f6', '#1e3a8a'], fc: ['#22c55e', '#14532d'],
+  bg: ['#2dd4bf', '#134e4a'], hsd: ['#ff7a1a', '#7c2d12'],
 };
 function providerStyle(name) {
   const key = String(name || '').trim().toLowerCase();
@@ -120,7 +188,7 @@ export function paintBalance(ctx, balance) {
     el.innerHTML = `<span class="bw-taka">৳</span>${ctx.esc(formatted)}`;
   }
   const eye = document.getElementById('bwEyeBtn');
-  if (eye) { eye.textContent = isHidden() ? '🙈' : '👁'; eye.setAttribute('aria-label', isHidden() ? 'Show balance' : 'Hide balance'); }
+  if (eye) { eye.innerHTML = isHidden() ? bwIcon('eyeOff') : bwIcon('eye'); eye.setAttribute('aria-label', isHidden() ? 'Show balance' : 'Hide balance'); }
 }
 
 async function refreshBalance(ctx, { silent = false } = {}) {
@@ -150,18 +218,18 @@ export function bwShell(ctx, active, content) {
   const { state, esc, avatarBg, initials } = ctx;
   const u = state.user || {};
   const demo = state.meta?.demoMode;
-  const activeKey = ['lobby', 'wallet', 'history', 'game'].includes(active) ? 'menu' : active;
+  const activeKey = ['lobby', 'wallet', 'history', 'game', 'bonuses'].includes(active) ? 'menu' : active;
   const lang = getLang();
   const hidden = isHidden();
   const navItems = [
-    { key: 'menu', icon: '☰', label: 'Menu', attrs: 'data-bw-open="menu"' },
-    { key: 'bonuses', icon: '💰', label: 'Bonus', attrs: 'href="#/bonuses"' },
-    { key: 'promotions', icon: '🎁', label: 'Promotion', attrs: 'href="#/promotions"' },
-    { key: 'deposit', icon: '＋', label: 'Deposit', attrs: 'data-bw-open="deposit"', cls: 'bw-nav-deposit' },
-    { key: 'agent', icon: '🎧', label: 'Agent', attrs: 'data-bw-open="agent"' },
-    { key: 'profile', icon: '👤', label: 'Profile', attrs: 'href="#/profile"' },
+    { key: 'menu', icon: 'menu', label: 'Menu', attrs: 'data-bw-open="menu"' },
+    { key: 'promotions', icon: 'gift', label: 'Promotion', attrs: 'href="#/promotions"' },
+    { key: 'deposit', icon: 'plus', label: 'Deposit', attrs: 'data-bw-open="deposit"', cls: 'bw-nav-deposit' },
+    { key: 'agent', icon: 'headset', label: 'Agent', attrs: 'data-bw-open="agent"' },
+    { key: 'profile', icon: 'user', label: 'Profile', attrs: 'href="#/profile"' },
   ];
   const isLobby = active === 'lobby';
+  const langHtml = lang === 'en' ? '<span class="bw-lang-en">EN</span>' : bwIcon('flagBD');
   return `
   <div class="player-shell bw-shell">
     <header class="bw-topbar">
@@ -172,15 +240,15 @@ export function bwShell(ctx, active, content) {
       <nav class="bw-topnav" aria-label="Primary">
         ${TOP_NAV.map((n) => `<a href="${n.hash}" class="${active === n.key ? 'active' : ''}">${n.label}</a>`).join('')}
       </nav>
-      ${demo ? '<span class="bw-demo-chip">🧪 DEMO</span>' : ''}
+      ${demo ? '<span class="bw-demo-chip">DEMO</span>' : ''}
       <div class="bw-pill" role="group" aria-label="Wallet balance">
         <span class="bw-pill-amt" id="balanceChip" title="Balance">${hidden ? '<span class="bw-taka">৳</span>••••••' : `<span class="bw-taka">৳</span>${esc(ctx.fmtMoney(u.balance).replace(/^৳/, ''))}`}</span>
-        <button class="bw-ico-btn" id="bwEyeBtn" type="button" aria-label="${hidden ? 'Show balance' : 'Hide balance'}">${hidden ? '🙈' : '👁'}</button>
-        <button class="bw-ico-btn" id="bwRefreshBtn" type="button" aria-label="Refresh balance">↻</button>
-        <button class="bw-plus-btn" type="button" data-bw-open="deposit" aria-label="Deposit" title="Deposit">+</button>
+        <button class="bw-ico-btn" id="bwEyeBtn" type="button" aria-label="${hidden ? 'Show balance' : 'Hide balance'}">${hidden ? bwIcon('eyeOff') : bwIcon('eye')}</button>
+        <button class="bw-ico-btn" id="bwRefreshBtn" type="button" aria-label="Refresh balance">${bwIcon('refresh')}</button>
+        <button class="bw-plus-btn" type="button" data-bw-open="deposit" aria-label="Deposit" title="Deposit">${bwIcon('plus')}</button>
       </div>
-      <button class="bw-transfer-btn" type="button" data-bw-open="transfer" aria-label="Transfer" title="Transfer">⇄</button>
-      <button class="bw-flag" type="button" data-bw-lang aria-label="Language" title="Language">${lang === 'en' ? '🇬🇧' : '🇧🇩'}</button>
+      <button class="bw-transfer-btn" type="button" data-bw-open="transfer" aria-label="Transfer" title="Transfer">${bwIcon('swap')}</button>
+      <button class="bw-flag" type="button" data-bw-lang aria-label="Language" title="Language">${langHtml}</button>
     </header>
 
     <main class="player-main bw-main" id="view">${content}</main>
@@ -188,15 +256,15 @@ export function bwShell(ctx, active, content) {
     ${isLobby ? `
     <div class="bw-float" aria-label="Support">
       <button class="bw-float-btn bw-float-247" type="button" data-bw-open="support" aria-label="24/7 Support"><span><b>24/7</b><small>LIVE</small></span></button>
-      <button class="bw-float-btn bw-float-tg" type="button" data-bw-open="support" aria-label="Telegram support"><span class="bw-float-ico">✈️</span></button>
-      <button class="bw-float-btn bw-float-help" type="button" data-bw-open="support" aria-label="Help"><span class="bw-float-ico">🎧</span></button>
+      <button class="bw-float-btn bw-float-tg" type="button" data-bw-open="support" aria-label="Telegram support"><span class="bw-float-ico">${bwIcon('send')}</span></button>
+      <button class="bw-float-btn bw-float-help" type="button" data-bw-open="support" aria-label="Help"><span class="bw-float-ico">${bwIcon('headset')}</span></button>
     </div>` : ''}
 
     <nav class="bw-botnav" aria-label="Bottom navigation">
       ${navItems.map((n) => {
         const tag = n.attrs.startsWith('href') ? 'a' : 'button';
-        return `<${tag} class="bw-botnav-item ${n.cls || ''} ${activeKey === n.key ? 'active' : ''}" ${tag === 'button' ? 'type="button"' : ''} ${n.attrs}>
-          <span class="bi">${n.icon}</span><span>${n.label}</span>
+        return `<${tag} class="bw-botnav-item ${n.cls || ''} ${activeKey === n.key ? 'active' : ''}" ${tag === 'button' ? 'type="button"' : ''} ${n.attrs} aria-label="${n.label}">
+          <span class="bi" aria-hidden="true">${bwIcon(n.icon)}</span><span class="bn-label">${n.label}</span>
         </${tag}>`;
       }).join('')}
     </nav>
@@ -282,16 +350,17 @@ function toggleFav(ctx, btn) {
 
 /* ------------------------------ lobby view ------------------------------ */
 const TILE_DEFS = [
-  { key: 'hot', label: 'Hot', icon: '🔥', tone: 'hot', view: 'popular' },
-  { key: 'favourites', label: 'Favourites', icon: '❤️', tone: 'fav', view: 'favourites' },
-  { key: 'recent', label: 'Recent', icon: '🕘', tone: 'recent', view: 'recent' },
-  { key: 'slots', label: 'Slots', icon: '🎰', tone: 'slots', cat: 'slots' },
-  { key: 'fish', label: 'Fish', icon: '🐟', tone: 'fish', cat: 'fish' },
-  { key: 'live', label: 'Live', icon: '🎥', tone: 'live', cat: 'live' },
-  { key: 'table', label: 'Table', icon: '🃏', tone: 'table', cat: 'table' },
-  { key: 'crash', label: 'Crash', icon: '🚀', tone: 'crash', cat: 'crash' },
-  { key: 'arcade', label: 'Arcade', icon: '🎯', tone: 'arcade', cat: 'arcade' },
+  { key: 'hot', label: 'Hot', icon: 'flame', tone: 'hot', view: 'popular' },
+  { key: 'favourites', label: 'Favourites', icon: 'heart', tone: 'fav', view: 'favourites' },
+  { key: 'recent', label: 'Recent', icon: 'clock', tone: 'recent', view: 'recent' },
+  { key: 'slots', label: 'Slots', icon: 'slots', tone: 'slots', cat: 'slots' },
+  { key: 'fish', label: 'Fish', icon: 'fish', tone: 'fish', cat: 'fish' },
+  { key: 'live', label: 'Live', icon: 'live', tone: 'live', cat: 'live' },
+  { key: 'table', label: 'Table', icon: 'cards', tone: 'table', cat: 'table' },
+  { key: 'crash', label: 'Crash', icon: 'rocket', tone: 'crash', cat: 'crash' },
+  { key: 'arcade', label: 'Arcade', icon: 'target', tone: 'arcade', cat: 'arcade' },
 ];
+const CAT_ICON = { slots: 'slots', fish: 'fish', live: 'live', table: 'cards', crash: 'rocket', arcade: 'target' };
 const FALLBACK_CATS = [
   { id: 'slots', label: 'Slots', labelBn: 'স্লট', icon: '🎰' }, { id: 'fish', label: 'Fish', labelBn: 'ফিশ', icon: '🐟' },
   { id: 'live', label: 'Live', labelBn: 'লাইভ', icon: '🎥' }, { id: 'table', label: 'Table', labelBn: 'টেবিল', icon: '🃏' },
@@ -362,27 +431,27 @@ function buildHeroSlides(allGames) {
   return slides;
 }
 
-function railSection(ctx, { id, icon, title, subtitle, count, linkHtml, games, emptyText, emptyIcon = '🎮' }) {
+function railSection(ctx, { id, icon, title, subtitle, count, linkHtml, games, emptyText, emptyIcon = 'gamepad' }) {
   const { esc, fmtNum } = ctx;
   return `<section class="bw-rail-sec" id="${esc(id)}">
     <div class="bw-rail-head">
       <div class="bw-rail-title">
-        <span class="bw-rail-ico" aria-hidden="true">${icon}</span>
+        <span class="bw-rail-ico" aria-hidden="true">${bwIcon(icon)}</span>
         <div><h2>${esc(title)} <span class="bw-rail-count">${fmtNum(count)}</span></h2><p>${esc(subtitle)}</p></div>
       </div>
       ${linkHtml || ''}
     </div>
     ${games.length
       ? `<div class="bw-rail" role="list">${games.map((g) => bwCard(ctx, g)).join('')}</div>`
-      : `<div class="bw-rail bw-rail-empty"><div class="bw-rail-empty-card"><span>${emptyIcon}</span><b>${esc(emptyText || 'No games yet')}</b><small>Tap any game card to play and it will appear here.</small></div></div>`}
+      : `<div class="bw-rail bw-rail-empty"><div class="bw-rail-empty-card"><span class="bw-rail-empty-card-ico">${bwIcon(emptyIcon)}</span><b>${esc(emptyText || 'No games yet')}</b><small>Tap any game card to play and it will appear here.</small></div></div>`}
   </section>`;
 }
 
 const SECTION_TITLES = {
-  popular: ['🔥', 'হট গেম', 'Hot right now'],
-  favourites: ['❤️', 'আমার ফেভারিটস', 'My favourites'],
-  recent: ['🕘', 'সাম্প্রতিক খেলা', 'Recently played'],
-  all: ['🎮', 'সব গেম', 'All games'],
+  popular: ['flame', 'হট গেম', 'Hot right now'],
+  favourites: ['heart', 'আমার ফেভারিটস', 'My favourites'],
+  recent: ['clock', 'সাম্প্রতিক খেলা', 'Recently played'],
+  all: ['gamepad', 'সব গেম', 'All games'],
 };
 
 export async function renderHomeLobby(ctx, opts = {}) {
@@ -441,7 +510,7 @@ export async function renderHomeLobby(ctx, opts = {}) {
     ? anns.map((a) => `<span>${esc(a.message)}${a.messageBn ? `<em>${esc(a.messageBn)}</em>` : ''}</span>`)
     : ['<span>🎉 BigWin1CR-এ স্বাগতম — ৫০+ স্লট, ফিশ, লাইভ ও ক্র্যাশ গেম!<em>সব ডেটা ডেমো</em></span>'];
   const marqueeHtml = `<div class="bw-marquee" aria-label="Announcements">
-    <span class="bw-marquee-ico" aria-hidden="true">📣</span>
+    <span class="bw-marquee-ico" aria-hidden="true">${bwIcon('megaphone')}</span>
     <div class="bw-marquee-track"><div class="bw-marquee-inner">${[...marqueeItems, ...marqueeItems].join('')}</div></div>
   </div>`;
 
@@ -457,7 +526,7 @@ export async function renderHomeLobby(ctx, opts = {}) {
           <img class="bw-hero-bg" src="${esc(s.cover)}" alt="" aria-hidden="true" ${i === 0 ? '' : 'loading="lazy"'} decoding="async" onerror="this.remove()" />
           <div class="bw-hero-glow" aria-hidden="true"></div>
           <div class="bw-hero-copy">
-            <span class="bw-hero-eyebrow">${s.realCover ? '🔥' : '🎰'} ${esc(s.tag)}</span>
+            <span class="bw-hero-eyebrow">${bwIcon(s.realCover ? 'flame' : 'slots')} ${esc(s.tag)}</span>
             <h1 class="bw-hero-title">${esc(s.title)}</h1>
             <div class="bw-hero-meta">
               <span class="bw-hero-prov" style="--pb1:${ps.c1};--pb2:${ps.c2}">${esc(s.provider)}</span>
@@ -465,7 +534,7 @@ export async function renderHomeLobby(ctx, opts = {}) {
             </div>
             <p class="bw-hero-sub">${esc(s.sub)}</p>
             <div class="bw-hero-cta">
-              <a class="bw-btn-gold" href="${esc(s.href)}">▶ PLAY NOW</a>
+              <a class="bw-btn-gold" href="${esc(s.href)}">${bwIcon('play')} PLAY NOW</a>
               <a class="bw-btn-ghost" href="${esc(s.providerHref)}">More ${esc(s.provider)} →</a>
             </div>
             <div class="bw-hero-stats">
@@ -501,35 +570,44 @@ export async function renderHomeLobby(ctx, opts = {}) {
     ${TILE_DEFS.map((t) => `<button class="bw-tile tone-${t.tone} ${tileActive(t) ? 'active' : ''}" type="button" role="tab" aria-selected="${tileActive(t)}"
         data-bw-tile="1" ${t.view ? `data-view="${t.view}"` : `data-cat="${t.cat}"`}>
       <span class="bw-tile-count">${fmtNum(tileCount(t))}</span>
-      <span class="bw-tile-ico" aria-hidden="true">${t.icon}</span>
+      <span class="bw-tile-ico" aria-hidden="true">${bwIcon(t.icon)}</span>
       <span class="bw-tile-label">${esc(t.label)}</span>
     </button>`).join('')}
   </div>`;
 
-  /* providers strip — 13 bundled provider logos in a colourful horizontal rail */
+  /* providers grid — real bundled Agsoft logos on dark-glass brand badges */
   const providers = meta.providers || ctx.PROVIDER_FALLBACK || [];
   const providerCounts = data.providerCounts || {};
-  const provHtml = `<div class="bw-sec bw-sec-providers"><h2>🏢 প্রোভাইডার <span class="bw-count">${providers.length} PROVIDERS</span></h2>
-      <button class="bw-sec-link" type="button" data-bw-open="providers">সব দেখুন →</button></div>
+  state._providerCounts = providerCounts;
+  const provHtml = `<div class="bw-sec bw-sec-providers"><h2><span class="bw-sec-ico" aria-hidden="true">${bwIcon('layers')}</span>প্রোভাইডার <span class="bw-count">${providers.length} PROVIDERS</span></h2>
+      <button class="bw-sec-link" type="button" data-bw-open="providers">সব দেখুন ${bwIcon('chevron')}</button></div>
     <div class="bw-providers" role="list">
       ${providers.map((p) => {
         const logo = providerLogoCode(p);
-        return `<a class="bw-prov" href="#/provider/${esc(p.slug)}" style="--pc:${esc(p.color || '#7c5cff')};--pc2:${esc(p.color2 || '#1e1b4b')}" role="listitem">
-        <span class="bw-prov-ico${logo ? ' has-logo' : ''}" aria-hidden="true">
+        const brand = providerBrand(p);
+        const count = providerCounts[p.name] ?? 0;
+        return `<a class="bw-prov" href="#/provider/${esc(p.slug)}" style="--pc:${esc(brand)}" role="listitem" aria-label="${esc(p.name)} — ${fmtNum(count)} games">
+        <span class="bw-prov-ico${logo ? ' has-logo' : ''}${logo && WIDE_LOGO_CODES.has(logo) ? ' is-wide' : ''}" aria-hidden="true">
           <span class="bw-prov-emoji">${esc(p.icon || '🎮')}</span>
-          ${logo ? `<img class="bw-prov-logo" src="/img/ag/provider/${esc(logo)}.webp" alt="" loading="lazy" decoding="async" onerror="this.remove()" />` : ''}
+          ${logo ? `<img class="bw-prov-logo" src="/img/ag/provider/${esc(logo)}.webp" alt="" loading="lazy" decoding="async" onerror="this.parentElement.classList.remove('has-logo');this.remove()" />` : ''}
         </span>
-        <span class="bw-prov-info"><b>${esc(p.name)}</b><small><em>${fmtNum(providerCounts[p.name] ?? 0)}</em> games</small></span>
+        <span class="bw-prov-info"><b>${esc(p.name)}</b><span class="bw-prov-count"><em>${fmtNum(count)}</em> games</span></span>
+        <span class="bw-prov-arrow" aria-hidden="true">${bwIcon('chevron')}</span>
       </a>`;
       }).join('')}
+      ${providers.length % 2 === 1 ? `<button class="bw-prov bw-prov-all" type="button" data-bw-open="providers" aria-label="See all providers">
+        <span class="bw-prov-ico bw-prov-all-ico" aria-hidden="true">${bwIcon('grid')}</span>
+        <span class="bw-prov-info"><b>All Providers</b><span class="bw-prov-count"><em>${providers.length}</em> brands</span></span>
+        <span class="bw-prov-arrow" aria-hidden="true">${bwIcon('chevron')}</span>
+      </button>` : ''}
     </div>`;
 
   /* section head + tools */
   let headTitle, headIcon;
-  if (group === 'livecrash') { headIcon = '🎥'; headTitle = 'Live & Crash'; }
+  if (group === 'livecrash') { headIcon = 'live'; headTitle = 'Live & Crash'; }
   else if (view === 'all') {
     const c = cats.find((x) => x.id === lobby.category);
-    headIcon = c ? c.icon : '🎮';
+    headIcon = c ? (CAT_ICON[c.id] || 'gamepad') : 'gamepad';
     headTitle = c ? `${c.label} · ${c.labelBn || ''}` : 'All Games';
   } else {
     const [ico, bn] = SECTION_TITLES[view];
@@ -554,42 +632,42 @@ export async function renderHomeLobby(ctx, opts = {}) {
     const ppAll = allGames.filter((g) => provKey(g).includes('pragmatic'));
     const liveCrashAll = allGames.filter((g) => g.category === 'live' || g.category === 'crash');
     const recentGames = recentIds.map((id) => byId.get(id)).filter(Boolean);
-    const seeAll = (attrs, label = 'See all →') => `<button class="bw-rail-link" type="button" ${attrs}>${label}</button>`;
+    const seeAll = (attrs, label = `See all ${bwIcon('chevron')}`) => `<button class="bw-rail-link" type="button" ${attrs}>${label}</button>`;
     railsHtml = [
       railSection(ctx, {
-        id: 'railPopular', icon: '🔥', title: 'Popular', subtitle: 'Super Ace leads the hottest picks right now',
+        id: 'railPopular', icon: 'flame', title: 'Popular', subtitle: 'Super Ace leads the hottest picks right now',
         count: popularAll.length, games: popularAll.slice(0, 18),
         linkHtml: seeAll('data-bw-tile="1" data-view="popular" data-scroll="0"'),
       }),
       railSection(ctx, {
-        id: 'railJili', icon: '🎯', title: 'JILI Games', subtitle: 'Arcade-style slots, fishing & big-win favourites',
+        id: 'railJili', icon: 'target', title: 'JILI Games', subtitle: 'Arcade-style slots, fishing & big-win favourites',
         count: jiliAll.length, games: jiliAll.slice(0, 16),
-        linkHtml: `<a class="bw-rail-link" href="#/provider/jili">See all →</a>`,
-        emptyText: 'No JILI games in this catalog', emptyIcon: '🎯',
+        linkHtml: `<a class="bw-rail-link" href="#/provider/jili">See all ${bwIcon('chevron')}</a>`,
+        emptyText: 'No JILI games in this catalog', emptyIcon: 'target',
       }),
       railSection(ctx, {
-        id: 'railPg', icon: '🐯', title: 'PGSoft', subtitle: 'Pocket Games Soft — cinematic slot adventures',
+        id: 'railPg', icon: 'sparkles', title: 'PGSoft', subtitle: 'Pocket Games Soft — cinematic slot adventures',
         count: pgAll.length, games: pgAll.slice(0, 16),
-        linkHtml: `<a class="bw-rail-link" href="#/provider/pgsoft">See all →</a>`,
-        emptyText: 'No PGSoft games in this catalog', emptyIcon: '🐯',
+        linkHtml: `<a class="bw-rail-link" href="#/provider/pgsoft">See all ${bwIcon('chevron')}</a>`,
+        emptyText: 'No PGSoft games in this catalog', emptyIcon: 'sparkles',
       }),
       railSection(ctx, {
-        id: 'railPp', icon: '🍬', title: 'Pragmatic Play', subtitle: 'Gates of Olympus, Sweet Bonanza & megaways hits',
+        id: 'railPp', icon: 'gem', title: 'Pragmatic Play', subtitle: 'Gates of Olympus, Sweet Bonanza & megaways hits',
         count: ppAll.length, games: ppAll.slice(0, 16),
-        linkHtml: `<a class="bw-rail-link" href="#/provider/pragmatic-play">See all →</a>`,
-        emptyText: 'No Pragmatic Play games in this catalog', emptyIcon: '🍬',
+        linkHtml: `<a class="bw-rail-link" href="#/provider/pragmatic-play">See all ${bwIcon('chevron')}</a>`,
+        emptyText: 'No Pragmatic Play games in this catalog', emptyIcon: 'gem',
       }),
       railSection(ctx, {
-        id: 'railLiveCrash', icon: '🎥', title: 'Live & Crash', subtitle: 'Live tables, game shows and crash multipliers',
+        id: 'railLiveCrash', icon: 'live', title: 'Live & Crash', subtitle: 'Live tables, game shows and crash multipliers',
         count: liveCrashAll.length, games: liveCrashAll.slice(0, 16),
         linkHtml: seeAll('data-bw-rail-group="livecrash"'),
-        emptyText: 'No live or crash games in this catalog', emptyIcon: '🎥',
+        emptyText: 'No live or crash games in this catalog', emptyIcon: 'live',
       }),
       railSection(ctx, {
-        id: 'railRecent', icon: '🕘', title: 'Recently Played', subtitle: 'Jump straight back into your last games',
+        id: 'railRecent', icon: 'clock', title: 'Recently Played', subtitle: 'Jump straight back into your last games',
         count: recentGames.length, games: recentGames.slice(0, 12),
         linkHtml: seeAll('data-bw-tile="1" data-view="recent" data-scroll="0"'),
-        emptyText: 'No recent games yet', emptyIcon: '🕘',
+        emptyText: 'No recent games yet', emptyIcon: 'clock',
       }),
     ].join('');
   }
@@ -599,9 +677,9 @@ export async function renderHomeLobby(ctx, opts = {}) {
   const shownGames = games.slice(0, limit);
   const gridHtml = games.length
     ? `<div class="bw-grid" id="bwGrid">${shownGames.map((g) => bwCard(ctx, g)).join('')}</div>
-       ${games.length > shownGames.length ? `<div class="bw-loadmore"><button class="bw-loadmore-btn" type="button" data-bw-more="1"><span>⌄ Load more games</span><small>Showing ${fmtNum(shownGames.length)} of ${fmtNum(games.length)}</small></button></div>` : ''}`
+       ${games.length > shownGames.length ? `<div class="bw-loadmore"><button class="bw-loadmore-btn" type="button" data-bw-more="1"><span>${bwIcon('chevronDown')} Load more games</span><small>Showing ${fmtNum(shownGames.length)} of ${fmtNum(games.length)}</small></button></div>` : ''}`
     : `<div class="bw-empty-view">
-        <div class="big">${view === 'favourites' ? '💔' : view === 'recent' ? '🕘' : '🔍'}</div>
+        <div class="big bw-empty-ico">${bwIcon(view === 'favourites' ? 'heart' : view === 'recent' ? 'clock' : 'search')}</div>
         <b>${view === 'favourites' ? 'এখনো কোনো ফেভারিট নেই' : view === 'recent' ? 'সাম্প্রতিক কোনো গেম নেই' : 'কোনো গেম পাওয়া যায়নি'}</b>
         <p>${view === 'favourites' ? 'গেম কার্ডের ❤️ আইকনে ট্যাপ করে আপনার প্রিয় গেম এখানে জমা করুন।' : view === 'recent' ? 'যেকোনো গেম খুললেই সেটি এখানে দেখা যাবে।' : 'অন্য কিছু লিখে খুঁজুন বা ফিল্টার বদলান।'}</p>
         <button class="bw-btn-gold" type="button" data-bw-tile="1" data-view="all" data-cat="all" style="margin-top:6px">সব গেম দেখুন</button>
@@ -614,11 +692,11 @@ export async function renderHomeLobby(ctx, opts = {}) {
     ${provHtml}
     ${railsHtml}
     <div class="bw-sec bw-sec-games" id="bwGames">
-      <h2>${headIcon} ${esc(headTitle)} <span class="bw-count">${fmtNum(games.length)} GAMES</span></h2>
-      ${isFiltered ? '<button class="bw-sec-link" type="button" data-bw-tile="1" data-view="all" data-cat="all" data-scroll="0">সব গেম →</button>' : '<a class="bw-sec-link" href="#/promotions">🎁 অফার দেখুন →</a>'}
+      <h2><span class="bw-sec-ico" aria-hidden="true">${bwIcon(headIcon)}</span>${esc(headTitle)} <span class="bw-count">${fmtNum(games.length)} GAMES</span></h2>
+      ${isFiltered ? `<button class="bw-sec-link" type="button" data-bw-tile="1" data-view="all" data-cat="all" data-scroll="0">সব গেম ${bwIcon('chevron')}</button>` : `<a class="bw-sec-link" href="#/promotions">${bwIcon('gift')} অফার দেখুন ${bwIcon('chevron')}</a>`}
     </div>
     <div class="bw-tools">
-      <label class="bw-search"><span aria-hidden="true">🔍</span><input id="gameSearch" type="search" inputmode="search" placeholder="গেম বা প্রোভাইডার খুঁজুন…" value="${esc(lobby.search || '')}" aria-label="Search games" /></label>
+      <label class="bw-search"><span aria-hidden="true">${bwIcon('search')}</span><input id="gameSearch" type="search" inputmode="search" placeholder="গেম বা প্রোভাইডার খুঁজুন…" value="${esc(lobby.search || '')}" aria-label="Search games" /></label>
       <select class="bw-select" id="providerFilter" aria-label="Provider filter">
         <option value="all">সব প্রোভাইডার</option>
         ${providerNames.map((p) => `<option value="${esc(p)}" ${prov === p ? 'selected' : ''}>${esc(p)}</option>`).join('')}
@@ -760,7 +838,7 @@ function mountSheet(ctx, html) {
 }
 const sheetHead = (title, sub, demo = true) => `<div class="bw-sheet-grip" aria-hidden="true"></div>
   <div class="bw-sheet-head"><h3>${title}${sub ? ` <span>${sub}</span>` : ''}</h3>${demo ? '<span class="bw-demo-badge">DEMO</span>' : ''}
-  <button class="bw-sheet-close" type="button" aria-label="Close">✕</button></div>`;
+  <button class="bw-sheet-close" type="button" aria-label="Close">${bwIcon('close')}</button></div>`;
 
 function inviteCodeFor(state) {
   // Prefer the server-derived referral code (matches /api/bonuses referral engine).
@@ -796,6 +874,29 @@ export function openSheet(ctx, kind) {
   /* ---------- MENU ---------- */
   if (kind === 'menu') {
     const code = inviteCodeFor(state);
+    const menuGroups = [
+      { title: 'Games', items: [
+        { icon: 'gamepad', label: 'Lobby', href: '#/lobby' },
+        { icon: 'layers', label: 'Providers', attrs: 'data-bw-open="providers"' },
+        { icon: 'gift', label: 'Promotions', href: '#/promotions' },
+        { icon: 'ticket', label: 'Bonuses', href: '#/bonuses' },
+      ] },
+      { title: 'Wallet', items: [
+        { icon: 'deposit', label: 'Deposit', attrs: 'data-bw-open="deposit"' },
+        { icon: 'withdraw', label: 'Withdraw', href: '#/withdraw' },
+        { icon: 'wallet', label: 'Wallet', href: '#/wallet' },
+        { icon: 'transfer', label: 'Transfer', attrs: 'data-bw-open="transfer"' },
+        { icon: 'history', label: 'History', href: '#/history' },
+        { icon: 'receipt', label: 'Records', href: '#/records' },
+      ] },
+      { title: 'Account', items: [
+        { icon: 'user', label: 'Profile', href: '#/profile' },
+        { icon: 'users', label: 'Agent / Invite', attrs: 'data-bw-open="agent"' },
+      ] },
+      { title: 'Support', cls: 'bw-menu-group-support', items: [
+        { icon: 'headset', label: 'Support 24/7', attrs: 'data-bw-open="support"' },
+      ] },
+    ];
     const html = `
       ${sheetHead('মেনু', 'Menu')}
       <div class="bw-menu-user">
@@ -803,27 +904,25 @@ export function openSheet(ctx, kind) {
         <div><b>${esc(u.name || 'Player')}</b><small>@${esc(u.username || 'player')} · ${esc(u.tier || 'Bronze')} tier</small></div>
         <div class="bw-menu-bal">${isHidden() ? '৳••••' : fmtMoney(u.balance)}</div>
       </div>
-      <div class="bw-menu-grid">
-        <a class="bw-menu-item" href="#/lobby"><span class="mi">🎮</span>Lobby</a>
-        <a class="bw-menu-item" href="#/wallet"><span class="mi">👛</span>Wallet</a>
-        <a class="bw-menu-item" href="#/history"><span class="mi">📜</span>History</a>
-        <a class="bw-menu-item" href="#/bonuses"><span class="mi">💰</span>Bonuses</a>
-        <a class="bw-menu-item" href="#/promotions"><span class="mi">🎁</span>Promotions</a>
-        <a class="bw-menu-item" href="#/profile"><span class="mi">👤</span>Profile</a>
-        <button class="bw-menu-item" type="button" data-bw-open="providers"><span class="mi">🏢</span>Providers</button>
-        <a class="bw-menu-item" href="#/deposit"><span class="mi">⬇️</span>Deposit</a>
-        <a class="bw-menu-item" href="#/withdraw"><span class="mi">⬆️</span>Withdraw</a>
-        <a class="bw-menu-item" href="#/records"><span class="mi">🧾</span>Records</a>
-        <button class="bw-menu-item" type="button" data-bw-open="agent"><span class="mi">🤝</span>Agent / Invite</button>
-        <button class="bw-menu-item" type="button" data-bw-open="support"><span class="mi">🎧</span>Support 24/7</button>
-        <button class="bw-menu-item" type="button" data-bw-open="transfer"><span class="mi">⇄</span>Transfer</button>
-      </div>
+      ${menuGroups.map((g) => `<div class="bw-menu-group ${g.cls || ''}">
+        <div class="bw-menu-group-head"><span>${g.title}</span><i></i></div>
+        <div class="bw-menu-list">
+          ${g.items.map((it) => {
+            const tag = it.href ? 'a' : 'button';
+            return `<${tag} class="bw-menu-row" ${it.href ? `href="${it.href}"` : 'type="button"'} ${it.attrs || ''}>
+              <span class="bw-menu-ico" aria-hidden="true">${bwIcon(it.icon)}</span>
+              <span class="bw-menu-label">${it.label}</span>
+              <span class="bw-menu-chev" aria-hidden="true">${bwIcon('chevron')}</span>
+            </${tag}>`;
+          }).join('')}
+        </div>
+      </div>`).join('')}
       <div class="bw-invite-card">
-        <h4>🤝 বন্ধুদের ইনভাইট করুন <span class="bw-chip-soft">DEMO</span></h4>
+        <h4>${bwIcon('users')} বন্ধুদের ইনভাইট করুন <span class="bw-chip-soft">DEMO</span></h4>
         <p>আপনার ইনভাইট কোড শেয়ার করুন — রেফারেল রিওয়ার্ড ডেমোতে প্রদর্শনীর জন্য।</p>
-        <div class="bw-invite-code"><code>${esc(code)}</code><button class="bw-copy-btn" type="button" data-bw-copy="${esc(code)}">📋 কপি</button></div>
+        <div class="bw-invite-code"><code>${esc(code)}</code><button class="bw-copy-btn" type="button" data-bw-copy="${esc(code)}">${bwIcon('copy')} কপি</button></div>
       </div>
-      <button class="bw-menu-row danger" type="button" data-bw-logout="1"><span class="mi">🚪</span>লগআউট / Logout<small>${esc(u.username || '')}</small></button>
+      <div class="bw-menu-list"><button class="bw-menu-row bw-menu-logout danger" type="button" data-bw-logout="1"><span class="bw-menu-ico" aria-hidden="true">${bwIcon('logout')}</span><span class="bw-menu-label">লগআউট / Logout</span><small>${esc(u.username || '')}</small></button></div>
     `;
     mountSheet(ctx, html);
     return;
@@ -910,16 +1009,27 @@ export function openSheet(ctx, kind) {
   /* ---------- PROVIDERS ---------- */
   if (kind === 'providers') {
     const providers = state.meta?.providers || ctx.PROVIDER_FALLBACK || [];
+    const counts = state._providerCounts || {};
+    const isDemoCatalog = state.meta?.demoMode !== false;
     const html = `
-      ${sheetHead('প্রোভাইডার', 'Providers')}
+      ${sheetHead('প্রোভাইডার', 'Providers', isDemoCatalog)}
       <p class="bw-sheet-note">প্রতিটি প্রোভাইডারের ডেডিকেটেড পেজে Popular সেকশনসহ সব গেম দেখুন।</p>
-      <div class="bw-channel-list">
-        ${providers.map((p) => `<a class="bw-channel" href="#/provider/${esc(p.slug)}">
-          <span class="ch-ico" style="background:linear-gradient(150deg, ${esc(p.color || '#7c5cff')}, ${esc(p.color2 || '#1e1b4b')})">${esc(p.icon || '🎮')}</span>
-          <span class="ch-txt"><b>${esc(p.name)} ${esc(p.nameBn || '')}</b><small>${esc(p.taglineBn || p.tagline || '')}</small></span>
-          <span class="ch-arrow">›</span></a>`).join('')}
+      <div class="bw-channel-list bw-prov-sheet">
+        ${providers.map((p) => {
+          const logo = providerLogoCode(p);
+          const brand = providerBrand(p);
+          const count = counts[p.name];
+          return `<a class="bw-channel bw-prov-sheet-row" href="#/provider/${esc(p.slug)}" style="--pc:${esc(brand)}">
+          <span class="ch-ico${logo ? ' has-logo' : ''}${logo && WIDE_LOGO_CODES.has(logo) ? ' is-wide' : ''}" aria-hidden="true">
+            ${logo ? `<img class="bw-prov-logo" src="/img/ag/provider/${esc(logo)}.webp" alt="" loading="lazy" decoding="async" onerror="this.parentElement.classList.remove('has-logo');this.remove()" />` : ''}
+            <span class="bw-prov-emoji">${esc(p.icon || '🎮')}</span>
+          </span>
+          <span class="ch-txt"><b>${esc(p.name)}${p.nameBn && p.nameBn !== p.name ? ` <small>${esc(p.nameBn)}</small>` : ''}</b><small>${esc(p.taglineBn || p.tagline || '')}</small></span>
+          ${count !== undefined ? `<span class="bw-prov-sheet-count"><em>${fmtNum(count)}</em> games</span>` : ''}
+          <span class="ch-arrow" aria-hidden="true">${bwIcon('chevron')}</span></a>`;
+        }).join('')}
       </div>
-      <p class="bw-sheet-note" style="margin:0">🧪 ডেমো ক্যাটালগ — প্রোভাইডার ও গেম তালিকা ডেমো ডেটাসেট থেকে আসছে।</p>
+      ${isDemoCatalog ? '<p class="bw-sheet-note" style="margin:0">🧪 ডেমো ক্যাটালগ — প্রোভাইডার ও গেম তালিকা ডেমো ডেটাসেট থেকে আসছে।</p>' : ''}
     `;
     mountSheet(ctx, html);
     return;
@@ -1104,7 +1214,7 @@ export function initHome(ctx) {
     if (langEl) {
       const next = getLang() === 'en' ? 'bn' : 'en';
       localStorage.setItem(LANG_KEY, next);
-      langEl.textContent = next === 'en' ? '🇬🇧' : '🇧🇩';
+      langEl.innerHTML = next === 'en' ? '<span class="bw-lang-en">EN</span>' : bwIcon('flagBD');
       document.documentElement.lang = next;
       ctx.toast(next === 'en' ? 'Language: English (UI demo) — English labels coming soon' : 'ভাষা: বাংলা', 'info');
       return;
