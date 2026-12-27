@@ -107,22 +107,85 @@ function normalize(s) {
   if (!s.meta.popularMigrated) {
     for (const g of s.games) {
       if (typeof g.popular !== 'boolean') g.popular = POPULAR_DEFAULT.has(g.name);
-      if (g.name === 'Super Ace') { g.popular = true; g.enabled = true; }
+      if (g.name === 'Super Ace' && g.provider === 'JILI') { g.popular = true; g.enabled = true; }
     }
     s.meta.popularMigrated = true;
     s.meta.migrated = true;
   }
-  // Migration: make sure every game in the seed catalog exists in the store (new titles are appended).
-  // Skipped once the live Agsoft catalog has been synced, so demo games never leak into live data.
+  // Migration: DEMO mode exposes the full bundled Agsoft catalog (server/ag-catalog.json).
+  // Existing stores (old 51-game demo or a previous live sync) keep players, balances,
+  // transactions, settings, promotions, VIP/bonus state and admin game edits; missing
+  // catalog games are appended enabled with their real bundled cover. No duplicate codes.
+  const demoMode = envBool('DEMO_MODE', true);
   const liveCatalog = s.meta.catalogSource === 'agsoft' || s.games.some((g) => g.source === 'agsoft');
-  if (!liveCatalog) {
-    const known = new Set(s.games.map((g) => g.name));
-    const missing = buildGames().filter((g) => !known.has(g.name));
-    if (missing.length) {
-      const maxSort = s.games.reduce((m, g) => Math.max(m, Number(g.sort) || 0), 0);
-      missing.forEach((g, i) => s.games.push({ ...g, sort: maxSort + (i + 1) * 10 }));
-      s.meta.migrated = true;
+  if (!liveCatalog || demoMode) {
+    const catalogGames = buildGames();
+    const catalogCodes = new Set(catalogGames.map((g) => String(g.code).toLowerCase()));
+    const provNorm = (p) => {
+      const k = String(p || '').trim().toLowerCase();
+      return k === 'pragmatic' ? 'pragmatic play' : k;
+    };
+    const byCode = new Map();
+    for (const g of s.games) {
+      const key = String(g.code || '').toLowerCase();
+      if (key && !byCode.has(key)) byCode.set(key, g);
     }
+    const legacyByName = new Map();
+    for (const g of s.games) {
+      if (g.source === 'agsoft') continue;
+      const key = String(g.name || '').trim().toLowerCase() + '|' + provNorm(g.provider);
+      if (!legacyByName.has(key)) legacyByName.set(key, g);
+    }
+    const usedIds = new Set(s.games.map((g) => g.id));
+    let maxSort = s.games.reduce((m, g) => Math.max(m, Number(g.sort) || 0), 0);
+    let added = 0;
+    let migrated = 0;
+    for (const cg of catalogGames) {
+      const codeKey = String(cg.code).toLowerCase();
+      let existing = byCode.get(codeKey);
+      if (!existing) {
+        const candidate = legacyByName.get(String(cg.name || '').trim().toLowerCase() + '|' + provNorm(cg.provider));
+        if (candidate && !catalogCodes.has(String(candidate.code || '').toLowerCase())) existing = candidate;
+      }
+      if (existing) {
+        const oldCode = String(existing.code || '');
+        if (oldCode.toLowerCase() !== codeKey) {
+          byCode.delete(oldCode.toLowerCase());
+          existing.code = cg.code;
+          migrated += 1;
+        }
+        existing.name = cg.name;
+        if (!existing.nameBn) existing.nameBn = cg.nameBn || cg.name;
+        existing.provider = cg.provider;
+        existing.providerCode = cg.providerCode;
+        existing.category = cg.category;
+        if (!existing.image) existing.image = cg.image || null;
+        if (!existing.icon) existing.icon = cg.icon;
+        if (!existing.gradient) existing.gradient = cg.gradient;
+        if (existing.rtp == null) existing.rtp = cg.rtp;
+        if (!existing.volatility) existing.volatility = cg.volatility;
+        if (existing.enabled === undefined) existing.enabled = cg.enabled !== false;
+        if (typeof existing.popular !== 'boolean') existing.popular = Boolean(cg.popular);
+        if (existing.sort == null) existing.sort = cg.sort;
+        if (existing.demo === undefined) existing.demo = true;
+        byCode.set(codeKey, existing);
+      } else {
+        let id = cg.id;
+        if (usedIds.has(id)) {
+          let n = s.games.length + added + 1;
+          while (usedIds.has('g' + String(n).padStart(3, '0'))) n += 1;
+          id = 'g' + String(n).padStart(3, '0');
+        }
+        usedIds.add(id);
+        maxSort += 10;
+        const sort = cg.code === 'SUPER_ACE' ? 1 : (cg.sort && cg.sort < 10 ? cg.sort : maxSort);
+        const game = { ...cg, id, sort, image: cg.image || null, enabled: cg.enabled !== false };
+        s.games.push(game);
+        byCode.set(codeKey, game);
+        added += 1;
+      }
+    }
+    if (added || migrated) s.meta.migrated = true;
   }
   // VIP config + claim state (LV666-style levels & tasks).
   if (ensureVip(s)) s.meta.migrated = true;
