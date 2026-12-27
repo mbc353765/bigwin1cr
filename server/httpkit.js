@@ -213,7 +213,8 @@ export function createApp({ publicDir }) {
       return res.status(e.statusCode || 400).json({ ok: false, error: e.message === 'bad_json' ? 'bad_json' : e.message });
     }
     for (const route of routes) {
-      if (route.method !== req.method) continue;
+      // HEAD is served by the matching GET route (Node suppresses the response body).
+      if (route.method !== req.method && !(req.method === 'HEAD' && route.method === 'GET')) continue;
       const m = route.re.exec(req.path);
       if (!m) continue;
       route.keys.forEach((k, i) => { req.params[k] = decodeURIComponent(m[i + 1] ?? ''); });

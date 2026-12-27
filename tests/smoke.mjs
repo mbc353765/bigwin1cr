@@ -61,6 +61,24 @@ try {
     const ct = r.headers.get('content-type') || '';
     check(`GET ${p}`, r.status === expectStatus && ct.includes(expectType), `HTTP ${r.status} ${ct}`);
   }
+  console.log('\n[1b] Bundled Agsoft cover images');
+  for (const p of ['/img/ag/126.webp', '/img/ag/126', '/img/ag/provider/AG_HOT_JILI.webp']) {
+    const r = await call(p, { raw: true });
+    const ct = r.headers.get('content-type') || '';
+    const len = Number(r.headers.get('content-length') || 0);
+    check(`GET ${p}`, r.status === 200 && ct.includes('image/webp') && len > 0, `HTTP ${r.status} ${ct} ${len}b`);
+  }
+  {
+    const r = await fetch(BASE + '/img/ag/126.webp', { method: 'HEAD' });
+    const ct = r.headers.get('content-type') || '';
+    const len = Number(r.headers.get('content-length') || 0);
+    check('HEAD /img/ag/126.webp', r.status === 200 && ct.includes('image/webp') && len > 0, `HTTP ${r.status} ${ct} ${len}b`);
+  }
+  for (const p of ['/img/ag/NOPE_NOT_A_GAME.webp', '/img/ag/bad.code.webp', '/img/ag/provider/NOPE.webp']) {
+    const r = await call(p);
+    check(`GET ${p} → 404 JSON`, r.status === 404 && r.json?.ok === false, `HTTP ${r.status} error=${r.json?.error}`);
+  }
+
   let r = await call('/api/health');
   check('GET /api/health', r.status === 200 && r.json?.ok === true && r.json?.mode === 'demo', `HTTP ${r.status} mode=${r.json?.mode}`);
   r = await call('/api/meta');
@@ -95,6 +113,7 @@ try {
   const all = r.json?.data?.games || [];
   check('GET /api/games (player)', r.status === 200 && all.length > 30, `${all.length} enabled games`);
   check('all returned games are enabled', all.every((g) => g.enabled === true));
+  check('demo catalog does not use /img/ag/ covers', all.every((g) => !String(g.image || '').startsWith('/img/ag/')));
   const superAce = all.find((g) => g.id === 'g014');
   check('g014 Super Ace present, enabled, popular', Boolean(superAce) && superAce.name === 'Super Ace' && superAce.enabled === true && superAce.popular === true, JSON.stringify(superAce && { name: superAce.name, provider: superAce.provider, popular: superAce.popular }));
   check('Super Ace is the first game in default lobby order', all[0]?.id === 'g014', `first=${all[0]?.name}`);

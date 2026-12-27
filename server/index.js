@@ -13,6 +13,7 @@ loadEnv();
 import { createApp, listen } from './httpkit.js';
 import * as agsoft from '../provider/agsoft.js';
 import * as store from './store.js';
+import { covers } from './covers.js';
 import { CATEGORIES, PROVIDERS, POPULAR_DEFAULT } from './seed.js';
 
 const PORT = envNum('PORT', 3000);
@@ -264,11 +265,13 @@ function publicGameImage(g) {
 
 function gamePublic(g) {
   const providerImage = publicGameImage(g);
+  // Live Agsoft games use the bundled cover image when one exists for their game code.
+  const coverImage = g.source === 'agsoft' && g.code && covers.has(g.code) ? '/img/ag/' + g.code + '.webp' : null;
   return {
     id: g.id, code: g.code, name: g.name, nameBn: g.nameBn, provider: g.provider, category: g.category,
     rtp: g.rtp, volatility: g.volatility, icon: g.icon, gradient: g.gradient, badge: g.badge,
     enabled: g.enabled, sort: g.sort, demo: Boolean(g.demo), source: g.source || (g.demo === false ? 'agsoft' : 'demo'),
-    image: providerImage || (g.source === 'agsoft' ? null : GAME_ART[g.name] || null),
+    image: coverImage || providerImage || (g.source === 'agsoft' ? null : GAME_ART[g.name] || null),
     popular: Boolean(g.popular), minBet: g.minBet ?? 10, maxBet: g.maxBet ?? 5000,
     featuredJili: g.provider === 'JILI' && Boolean(g.popular),
   };
@@ -655,6 +658,37 @@ function computeDashboard(q = {}) {
     topPlayersByLoss, topPlayersByWin, hourly, feeRate, generatedAt: nowIso(),
   };
 }
+
+/* ------------------------------ Agsoft cover images ------------------------------ */
+
+const COVER_CODE_RE = /^[A-Za-z0-9_-]{1,64}$/;
+
+function parseCoverCode(raw) {
+  let code = String(raw || '');
+  if (code.toLowerCase().endsWith('.webp')) code = code.slice(0, -5);
+  return COVER_CODE_RE.test(code) ? code : null;
+}
+
+function sendWebp(req, res, buf) {
+  res.setHeader('Content-Type', 'image/webp');
+  res.setHeader('Cache-Control', 'public, max-age=604800');
+  res.setHeader('Content-Length', String(buf.length));
+  res.status(200);
+  res.end(req.method === 'HEAD' ? undefined : buf);
+}
+
+function serveCover(req, res, rawCode, kind) {
+  const code = parseCoverCode(rawCode);
+  const buf = code ? (kind === 'provider' ? covers.provider(code) : covers.get(code)) : null;
+  if (!buf) return res.status(404).json({ ok: false, error: kind === 'provider' ? 'provider_logo_not_found' : 'cover_not_found' });
+  return sendWebp(req, res, buf);
+}
+
+// Public image routes — registered before auth (the lobby loads covers without a session cookie).
+app.get('/img/ag/provider/:code.webp', (req, res) => serveCover(req, res, req.params.code, 'provider'));
+app.get('/img/ag/provider/:code', (req, res) => serveCover(req, res, req.params.code, 'provider'));
+app.get('/img/ag/:code.webp', (req, res) => serveCover(req, res, req.params.code, 'cover'));
+app.get('/img/ag/:code', (req, res) => serveCover(req, res, req.params.code, 'cover'));
 
 /* ------------------------------ meta/health ------------------------------ */
 

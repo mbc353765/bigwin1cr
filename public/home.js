@@ -50,8 +50,8 @@ function artSlug(g) {
   return ART_BY_ID[g.id] || ART_BY_NAME[String(g.name || '').trim().toLowerCase()] || null;
 }
 function artFor(g) {
-  // Live Agsoft games keep their original provider-hosted cover URL when one is present.
-  if (g?.image && (g.source === 'agsoft' || /^(https?:)?\/\//i.test(g.image))) {
+  // Live Agsoft games use their bundled /img/ag/ cover or provider-hosted cover URL when present.
+  if (g?.image && (String(g.image).startsWith('/img/ag/') || g.source === 'agsoft' || /^(https?:)?\/\//i.test(g.image))) {
     return { webp: g.image, png: g.image };
   }
   const slug = artSlug(g);
@@ -61,6 +61,28 @@ function artFor(g) {
   return { webp: `/img/cat-${cat}.jpg`, png: `/img/cat-${cat}.jpg` };
 }
 const providerClass = (name) => 'pb-' + String(name || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+
+/* Live provider name -> bundled logo code (providers/<CODE>.webp inside ag-covers.zip). */
+const PROVIDER_LOGO_BY_NAME = {
+  pgsoft: 'AG_HOT_PG', 'pocket games soft': 'AG_HOT_PG',
+  'pragmatic play': 'AG_HOT_PP', pragmatic: 'AG_HOT_PP',
+  jili: 'AG_HOT_JILI',
+  'wg games': 'AG_HOT_WG', wg: 'AG_HOT_WG',
+  'cp games': 'AG_HOT_CP', cp: 'AG_HOT_CP',
+  jdb: 'AG_HOT_JDB',
+  fc: 'AG_HOT_FC',
+  bg: 'AG_HOT_BG',
+  tada: 'AG_HOT_TADA',
+  hsd: 'AG_HOT_HSD',
+  evoplay: 'HOT_EVO',
+  cq9: 'HOT_CQ9',
+  oaks: 'HOT_OAKS',
+};
+function providerLogoCode(p) {
+  const name = String(p?.name || '').trim().toLowerCase();
+  const slug = String(p?.slug || '').trim().toLowerCase();
+  return PROVIDER_LOGO_BY_NAME[name] || PROVIDER_LOGO_BY_NAME[slug] || null;
+}
 
 /* ------------------------------ balance ------------------------------ */
 export function paintBalance(ctx, balance) {
@@ -375,14 +397,18 @@ export async function renderHomeLobby(ctx, opts = {}) {
   /* providers strip */
   const providers = meta.providers || ctx.PROVIDER_FALLBACK || [];
   const providerCounts = data.providerCounts || {};
+  const liveCatalog = meta.catalogSource === 'agsoft' || meta.demoMode === false;
   const provHtml = `<div class="bw-sec"><h2>প্রোভাইডার <span class="bw-count">${providers.length} PROVIDERS</span></h2>
       <button class="bw-sec-link" type="button" data-bw-open="providers">সব দেখুন →</button></div>
     <div class="bw-providers">
-      ${providers.map((p) => `<a class="bw-prov" href="#/provider/${esc(p.slug)}" style="--pc:${esc(p.color || '#7c5cff')};--pc2:${esc(p.color2 || '#1e1b4b')}">
-        <span class="bw-prov-ico" aria-hidden="true">${esc(p.icon || '🎮')}</span>
+      ${providers.map((p) => {
+        const logo = liveCatalog ? providerLogoCode(p) : null;
+        return `<a class="bw-prov" href="#/provider/${esc(p.slug)}" style="--pc:${esc(p.color || '#7c5cff')};--pc2:${esc(p.color2 || '#1e1b4b')}">
+        <span class="bw-prov-ico${logo ? ' has-logo' : ''}" aria-hidden="true">${esc(p.icon || '🎮')}${logo ? `<img class="bw-prov-logo" src="/img/ag/provider/${esc(logo)}.webp" alt="" loading="lazy" decoding="async" onerror="this.remove()" />` : ''}</span>
         <b>${esc(p.name)}</b>
         <small><em>${fmtNum(providerCounts[p.name] ?? 0)}</em> games</small>
-      </a>`).join('')}
+      </a>`;
+      }).join('')}
     </div>`;
 
   /* section head + tools */
