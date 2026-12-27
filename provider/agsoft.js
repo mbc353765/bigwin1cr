@@ -66,7 +66,7 @@ export function getConfig() {
     feeRate: envNum('AGSOFT_FEE_RATE', 6),
     walletMode: env('AGSOFT_WALLET_MODE', 'single'),
     adminUrl: env('AGSOFT_ADMIN_URL', ''),
-    contentProcessingType: env('AGSOFT_CONTENT_PROCESSING_TYPE', 'JSON'),
+    contentProcessingType: env('AGSOFT_CONTENT_PROCESSING_TYPE', 'HmacSHA256'),
     timeoutMs: envNum('AGSOFT_TIMEOUT_MS', 12000),
     node: nodeKey,
     nodeUrl: nodeUrl(nodeKey),

@@ -320,7 +320,7 @@ sudo systemctl restart agsoft   # রিস্টার্ট
 | `AGSOFT_NODE` | `asia` (ডিফল্ট) | `asia` \| `us` \| `sa` (South America) |
 | `AGSOFT_API_ASIA` / `_US` / `_SA` | pre-prod URL | নোড URL |
 | `AGSOFT_NODE_FALLBACK` | `true` | নির্বাচিত নোড DNS/connect-এ ব্যর্থ হলে অন্য নোডে চেষ্টা (শুধু transport error-এ) |
-| `AGSOFT_CONTENT_PROCESSING_TYPE` | `JSON` | `X-CONTENT-PROCESSING-TYPE`-এর মান — Agsoft আপনার integration-এর জন্য যেটা বলে সেটাই দিন |
+| `AGSOFT_CONTENT_PROCESSING_TYPE` | `HmacSHA256` | `X-CONTENT-PROCESSING-TYPE`-এর মান — Agsoft আপনার integration-এর জন্য যেটা বলে সেটাই দিন |
 | `AGSOFT_TIMEOUT_MS` | `12000` | Agsoft রিকোয়েস্ট টাইমআউট (ms) |
 
 `setup.sh` প্রথমবার `.env` বানানোর সময় `ADMIN_PASSWORD` (২০ অক্ষরের র্যান্ডম) ও `SESSION_SECRET` (৬৪ হেক্স) জেনারেট করে `.env`-এ লিখে দেয় এবং টার্মিনালে একবার দেখায় — নোট করে রাখুন। `AGSOFT_*` মানগুলো কিন্তু স্ক্রিপ্ট বসায় না; সেগুলো আপনাকে `.env`-এ বসাতে হবে (নিচের ধাপ ৭)।

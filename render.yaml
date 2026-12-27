@@ -63,6 +63,6 @@ services:
       - key: AGSOFT_NODE_FALLBACK
         value: "true"
       - key: AGSOFT_CONTENT_PROCESSING_TYPE
-        value: JSON
+        value: HmacSHA256
       - key: AGSOFT_TIMEOUT_MS
         value: "12000"
