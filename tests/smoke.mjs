@@ -127,9 +127,9 @@ try {
   console.log('\n[3] Lobby, providers, popular flags');
   r = await call('/api/games?limit=100', { token: pToken });
   const all = r.json?.data?.games || [];
-  check('GET /api/games (player)', r.status === 200 && all.length > 30, `${all.length} enabled games`);
+  check('GET /api/games (player) returns full catalog', r.status === 200 && all.length === 1300, `${all.length} enabled games`);
   check('all returned games are enabled', all.every((g) => g.enabled === true));
-  check('demo catalog does not use /img/ag/ covers', all.every((g) => !String(g.image || '').startsWith('/img/ag/')));
+  check('demo catalog uses bundled /img/ag/ covers', all.filter((g) => String(g.image || '').startsWith('/img/ag/')).length >= 1100, `${all.filter((g) => String(g.image || '').startsWith('/img/ag/')).length} bundled covers`);
   const superAce = all.find((g) => g.id === 'g014');
   check('g014 Super Ace present, enabled, popular', Boolean(superAce) && superAce.name === 'Super Ace' && superAce.enabled === true && superAce.popular === true, JSON.stringify(superAce && { name: superAce.name, provider: superAce.provider, popular: superAce.popular }));
   check('Super Ace is the first game in default lobby order', all[0]?.id === 'g014', `first=${all[0]?.name}`);
@@ -138,18 +138,20 @@ try {
   const jili = r.json?.data?.games || [];
   const jiliPopular = jili.filter((g) => g.popular);
   check('provider=JILI filter works', r.status === 200 && jili.length > 0 && jili.every((g) => g.provider === 'JILI'), `${jili.length} JILI games`);
-  check('JILI popular list contains the 7 pinned titles', ['Super Ace', 'Money Coming', 'Boxing King', 'Jackpot Fishing', 'Dragon Fishing', 'All-star Fishing', 'Bombing Fishing'].every((n) => jiliPopular.some((g) => g.name === n)), jiliPopular.map((g) => g.name).join(', '));
+  check('JILI popular list contains Super Ace, Money Coming, Boxing King', ['Super Ace', 'Money Coming', 'Boxing King'].every((n) => jiliPopular.some((g) => g.name === n)), jiliPopular.map((g) => g.name).join(', '));
   check('JILI order: popular first, Super Ace pinned at top', jili[0]?.name === 'Super Ace' && jili.slice(0, jiliPopular.length).every((g) => g.popular), `first=${jili[0]?.name}, second=${jili[1]?.name}`);
   const jiliRest = jili.filter((g) => !g.popular);
-  check('JILI page has non-popular "more games" after Popular', jiliRest.length >= 2 && jiliRest.some((g) => g.name === 'Charge Buffalo') && jiliRest.some((g) => g.name === 'Golden Empire'), jiliRest.map((g) => g.name).join(', '));
-  check('JILI total = popular + rest (9 = 7 + 2)', jili.length === jiliPopular.length + jiliRest.length && jili.length === 9, `${jiliPopular.length} popular + ${jiliRest.length} rest`);
+  check('JILI page has non-popular "more games" after Popular', jiliRest.length >= 2 && jiliRest.some((g) => g.name === 'Charge Buffalo') && jiliRest.some((g) => g.name === 'Golden Empire'), `${jiliRest.length} more games`);
+  check('JILI total = popular + rest (97)', jili.length === jiliPopular.length + jiliRest.length && jili.length === 97, `${jiliPopular.length} popular + ${jiliRest.length} rest`);
   r = await call('/api/games?provider=JILI&popular=1', { token: pToken });
   check('provider=JILI&popular=1 returns only popular', r.status === 200 && r.json.data.games.length === jiliPopular.length && r.json.data.games.every((g) => g.popular), `${r.json?.data?.games?.length} games`);
-  for (const prov of ['PGSoft', 'Pragmatic', 'BG']) {
-    r = await call('/api/games?provider=' + prov, { token: pToken });
+  const expectedProviders = ['JILI', 'PGSoft', 'Pragmatic Play', 'BG', 'WG Games', 'CP Games', 'JDB', 'FC', 'TADA', 'HSD', 'Evoplay', 'CQ9', '3 Oaks Gaming'];
+  check('all 13 providers returned', r.json?.data?.providers?.length === 13 && expectedProviders.every((p) => r.json.data.providers.includes(p)), r.json?.data?.providers?.join(', '));
+  for (const prov of expectedProviders) {
+    r = await call('/api/games?provider=' + encodeURIComponent(prov), { token: pToken });
     check(`provider=${prov} filter`, r.status === 200 && r.json.data.games.length > 0 && r.json.data.games.every((g) => g.provider === prov), `${r.json?.data?.games?.length} games`);
   }
-  check('providerCounts returned', r.json?.data?.providerCounts && Object.keys(r.json.data.providerCounts).length >= 4, JSON.stringify(r.json?.data?.providerCounts));
+  check('providerCounts returned for all 13 providers', r.json?.data?.providerCounts && Object.keys(r.json.data.providerCounts).length === 13, JSON.stringify(r.json?.data?.providerCounts));
 
   console.log('\n[4] Game launch + demo spin + wallet');
   r = await call('/api/games/g014/launch', { method: 'POST', token: pToken, body: {} });
@@ -246,7 +248,7 @@ try {
 
   console.log('\n[8] Admin games: popular + enable/disable + reorder');
   r = await call('/api/admin/games?provider=JILI&popular=yes', { token: aToken });
-  check('admin games filter provider=JILI&popular=yes', r.status === 200 && r.json.data.games.length === 7 && r.json.data.games.every((g) => g.provider === 'JILI' && g.popular), `${r.json?.data?.games?.length} popular JILI`);
+  check('admin games filter provider=JILI&popular=yes', r.status === 200 && r.json.data.games.length === 3 && r.json.data.games.every((g) => g.provider === 'JILI' && g.popular), `${r.json?.data?.games?.length} popular JILI`);
   r = await call('/api/admin/games/g014', { method: 'PATCH', token: aToken, body: { popular: false } });
   check('PATCH game popular=false', r.status === 200 && r.json.data.popular === false);
   r = await call('/api/games?provider=JILI&popular=1', { token: pToken });
@@ -261,9 +263,9 @@ try {
   check('launching disabled game → 403', r.status === 403, `HTTP ${r.status}`);
   r = await call('/api/admin/games/g001', { method: 'PATCH', token: aToken, body: { enabled: true } });
   check('re-enable game g001', r.status === 200 && r.json.data.enabled === true);
-  const before1 = (await call('/api/admin/games?provider=JILI', { token: aToken })).json.data.games.map((g) => g.id);
+  const before1 = (await call('/api/admin/games', { token: aToken })).json.data.games.map((g) => g.id);
   r = await call('/api/admin/games/' + before1[0] + '/move', { method: 'POST', token: aToken, body: { direction: 'down' } });
-  const after1 = (await call('/api/admin/games?provider=JILI', { token: aToken })).json.data.games.map((g) => g.id);
+  const after1 = (await call('/api/admin/games', { token: aToken })).json.data.games.map((g) => g.id);
   check('move game down swaps sort order', r.status === 200 && after1[0] === before1[1] && after1[1] === before1[0], `${before1.slice(0, 2)} → ${after1.slice(0, 2)}`);
   await call('/api/admin/games/' + before1[0] + '/move', { method: 'POST', token: aToken, body: { direction: 'up' } });
 
@@ -286,7 +288,7 @@ try {
   r = await call('/api/admin/settings', { token: aToken });
   check('admin settings exposes lastSync + syncIntervalMs', r.status === 200 && 'lastSync' in r.json.data && typeof r.json.data.syncIntervalMs === 'number' && r.json.data.syncIntervalMs >= 60000, `interval=${r.json?.data?.syncIntervalMs}`);
   r = await call('/api/games', { token: pToken });
-  check('demo lobby providerMeta unchanged', Array.isArray(r.json.data.providerMeta) && r.json.data.providerMeta.length === 4 && r.json.data.providerMeta[0].name === 'JILI', `providers=${r.json?.data?.providerMeta?.map((p) => p.name).join(',')}`);
+  check('demo lobby providerMeta has all 13 providers', Array.isArray(r.json.data.providerMeta) && r.json.data.providerMeta.length === 13 && r.json.data.providerMeta[0].name === 'JILI' && r.json.data.providerMeta.some((p) => p.name === 'Pragmatic Play'), `providers=${r.json?.data?.providerMeta?.map((p) => p.name).join(',')}`);
   const ag = await import('../provider/agsoft.js');
   const m1 = ag.mapAgsoftGame({ gameCode: 'SA001', gameName: 'Super Ace', providerName: 'JILI', categoryName: 'Slot', iconUrl: 'https://cdn.example.com/sa.png', status: 1, sortOrder: 5 });
   check('mapAgsoftGame maps code/name/provider/category/image/online/sort', m1?.code === 'SA001' && m1.name === 'Super Ace' && m1.provider === 'JILI' && m1.category === 'slots' && m1.image === 'https://cdn.example.com/sa.png' && m1.online === true && m1.sort === 5, JSON.stringify(m1));
