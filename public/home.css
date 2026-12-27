@@ -1239,12 +1239,13 @@
    Premium dark-glass variant tuned for the BigWin1CR lobby.
    ============================================================ */
 .pf-wrap { max-width: 980px; margin: 0 auto; }
+.pf-svg { display: block; flex: none; overflow: visible; }
 
 /* ---------- profile hero card ---------- */
 .pf-hero { margin-bottom: 14px; }
 .pf-card {
   position: relative; overflow: hidden; border-radius: 26px;
-  padding: 50px 14px 16px;
+  padding: 50px 18px 16px 28px;
   background:
     radial-gradient(360px 220px at 100% 0%, rgba(255, 201, 74, 0.22), transparent 62%),
     radial-gradient(300px 200px at 0% 100%, rgba(123, 63, 242, 0.3), transparent 70%),
@@ -1280,12 +1281,21 @@
   border: 3.5px solid rgba(255, 255, 255, 0.94);
   box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45), 0 0 0 3px rgba(255, 201, 74, 0.35), 0 0 22px rgba(255, 201, 74, 0.25);
   text-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+  overflow: visible; isolation: isolate; line-height: 1; box-sizing: border-box;
+}
+.pf-avatar > span {
+  display: flex; align-items: center; justify-content: center;
+  width: 100%; height: 100%; line-height: 1; text-align: center;
+}
+.pf-avatar img {
+  display: block; width: 100%; height: 100%; object-fit: cover; border-radius: 50%;
 }
 .pf-avatar-check {
-  position: absolute; right: -4px; bottom: -2px; width: 26px; height: 26px; border-radius: 50%;
+  position: absolute; right: -4px; bottom: -2px; z-index: 2; width: 26px; height: 26px; border-radius: 50%;
   display: inline-flex; align-items: center; justify-content: center;
   background: linear-gradient(150deg, #ffe08a, #f08c00); color: #3a1c00;
   border: 2px solid #12142c; box-shadow: 0 3px 8px rgba(0, 0, 0, 0.4);
+  overflow: visible; box-sizing: border-box;
 }
 .pf-avatar-check .pf-svg { width: 14px; height: 14px; stroke-width: 2; }
 
@@ -1370,13 +1380,14 @@
 
 .pf-grid {
   display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 16px 4px; padding: 4px 0 8px;
+  gap: 16px 4px; padding: 8px 2px 10px;
 }
 .pf-item {
   position: relative; display: flex; flex-direction: column; align-items: center; gap: 8px;
   min-height: 92px; min-width: 0; padding: 2px 2px 0; border: none; border-radius: 16px;
   background: transparent; color: inherit; font: inherit; text-decoration: none; text-align: center;
   cursor: pointer; -webkit-tap-highlight-color: transparent; transition: transform 0.15s;
+  overflow: visible;
 }
 .pf-item:active { transform: scale(0.95); }
 .pf-ico {
@@ -1386,8 +1397,9 @@
   border: 1px solid rgba(255, 201, 74, 0.34);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 6px 14px rgba(0, 0, 0, 0.28);
   transition: transform 0.18s, border-color 0.18s, box-shadow 0.18s;
+  overflow: visible; box-sizing: border-box;
 }
-.pf-ico .pf-svg { width: 25px; height: 25px; }
+.pf-ico .pf-svg { display: block; width: 25px; height: 25px; flex: none; overflow: visible; }
 .pf-badge {
   position: absolute; top: -5px; right: -7px; min-width: 22px; height: 22px; padding: 0 6px;
   border-radius: 999px; display: inline-flex; align-items: center; justify-content: center;
@@ -1575,7 +1587,7 @@
   .pf-act:hover { filter: brightness(1.08); }
 }
 @media (min-width: 720px) {
-  .pf-card { padding: 30px 26px 22px; border-radius: 28px; }
+  .pf-card { padding: 30px 26px 22px 34px; border-radius: 28px; }
   .pf-card-top { padding-right: 124px; align-items: center; gap: 16px; }
   .pf-ribbon { height: 44px; padding: 0 14px 0 18px; font-size: 13px; border-radius: 0 28px 0 20px; }
   .pf-crown { width: 270px; height: 200px; right: 8px; top: 10px; }
