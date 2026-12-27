@@ -184,8 +184,8 @@ export function createApp({ publicDir }) {
       try {
         const data = fs.readFileSync(abs);
         res.setHeader('Content-Type', sniffMime(data, MIME[ext] || 'application/octet-stream'));
-        const noCache = ext === '.html' || ext === '.webmanifest' || rel === 'sw.js';
-        res.setHeader('Cache-Control', noCache ? 'no-cache' : 'public, max-age=60');
+        const noCache = ext === '.html' || ext === '.webmanifest' || ext === '.js' || ext === '.css' || rel === 'sw.js';
+        res.setHeader('Cache-Control', noCache ? 'no-cache, must-revalidate' : 'public, max-age=60');
         res.status(200).end(req.method === 'HEAD' ? undefined : data);
         return;
       } catch { /* fallthrough */ }

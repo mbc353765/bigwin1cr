@@ -1,5 +1,5 @@
 /* BigWin1CR Admin — merchant/admin panel SPA (vanilla JS, hash router) */
-import { renderAdminBonuses } from './admin-bonuses.js';
+import { renderAdminBonuses } from './admin-bonuses.js?v=4';
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 

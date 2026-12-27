@@ -1,8 +1,8 @@
 /* BigWin1CR — player-facing SPA (vanilla JS, hash router) */
-import { renderPayPage } from './pay.js';
-import { renderBonuses } from './bonuses.js';
-import { bwShell, bwCard, bindCards, renderHomeLobby, initHome, paintBalance, recordRecent, providerLogoCode, providerBrand, bwIcon } from './home.js';
-import { renderVipPage, initVipBadge, refreshVipBadge } from './vip.js';
+import { renderPayPage } from './pay.js?v=4';
+import { renderBonuses } from './bonuses.js?v=4';
+import { bwShell, bwCard, bindCards, renderHomeLobby, initHome, paintBalance, recordRecent, providerLogoCode, providerBrand, bwIcon } from './home.js?v=4';
+import { renderVipPage, initVipBadge, refreshVipBadge } from './vip.js?v=4';
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 
@@ -1189,8 +1189,16 @@ const vipCtx = { state, api, toast, modal, esc, fmtMoney, fmtNum, fmtDate, navig
 /* ------------------------------ PWA service worker ------------------------------ */
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/sw.js').catch((err) => {
+    navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }).then((reg) => {
+      reg.update().catch(() => {});
+    }).catch((err) => {
       console.warn('Service worker registration failed', err);
+    });
+    let reloaded = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (reloaded) return;
+      reloaded = true;
+      window.location.reload();
     });
   });
 }

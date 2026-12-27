@@ -1,6 +1,7 @@
-/* BigWin1CR — minimal PWA service worker.
-   Static assets: cache-first. /api/*: network-only (never cached). */
-const CACHE = 'agsoft-play-v2';
+/* BigWin1CR — PWA service worker (v4).
+   Strategy: network-first for pages and code assets (always fresh), cache-first for images.
+   /api/*: network-only (never cached). */
+const CACHE = 'bigwin1cr-v4';
 const CORE_ASSETS = [
   '/',
   '/index.html',
@@ -9,10 +10,13 @@ const CORE_ASSETS = [
   '/pay.js',
   '/home.css',
   '/home.js',
+  '/bonuses.css',
+  '/bonuses.js',
+  '/vip.css',
+  '/vip.js',
   '/manifest.webmanifest',
   '/img/icon-192.png',
   '/img/icon-512.png',
-  '/img/hero-banner.png',
 ];
 
 self.addEventListener('install', (event) => {
@@ -31,6 +35,22 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+function putCache(req, res) {
+  try {
+    if (res && res.ok && res.type === 'basic') {
+      const copy = res.clone();
+      caches.open(CACHE).then((c) => c.put(req, copy)).catch(() => {});
+    }
+  } catch { /* ignore */ }
+  return res;
+}
+
+function networkFirst(req, fallback) {
+  return fetch(req, { cache: 'no-cache' })
+    .then((res) => putCache(req, res))
+    .catch(() => caches.match(req).then((hit) => hit || fallback));
+}
+
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
@@ -40,35 +60,26 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
 
   // API calls always go straight to the network and are never cached.
-  if (url.pathname.startsWith('/api/')) return;
+  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/wallet/') || url.pathname.startsWith('/player/')) return;
 
   // Page navigations: network-first, fall back to cached shell when offline.
   if (req.mode === 'navigate') {
     event.respondWith(
-      fetch(req)
-        .then((res) => {
-          if (res && res.ok) {
-            const copy = res.clone();
-            caches.open(CACHE).then((c) => c.put(req, copy)).catch(() => {});
-          }
-          return res;
-        })
+      fetch(req, { cache: 'no-cache' })
+        .then((res) => putCache(req, res))
         .catch(() => caches.match(req).then((hit) => hit || caches.match('/index.html') || caches.match('/')))
     );
     return;
   }
 
-  // Static assets: cache-first, then network and populate the cache.
-  event.respondWith(
-    caches.match(req).then((hit) => {
-      if (hit) return hit;
-      return fetch(req).then((res) => {
-        if (res && res.ok && res.type === 'basic') {
-          const copy = res.clone();
-          caches.open(CACHE).then((c) => c.put(req, copy)).catch(() => {});
-        }
-        return res;
-      });
-    })
-  );
+  // Images (covers, logos, icons): cache-first — they never change.
+  if (url.pathname.startsWith('/img/')) {
+    event.respondWith(
+      caches.match(req).then((hit) => hit || fetch(req).then((res) => putCache(req, res)))
+    );
+    return;
+  }
+
+  // Everything else (JS, CSS, JSON, fonts): network-first so updates show immediately.
+  event.respondWith(networkFirst(req, caches.match(req)));
 });
