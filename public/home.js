@@ -582,12 +582,12 @@ export async function renderHomeLobby(ctx, opts = {}) {
   state._providerCounts = providerCounts;
   const provHtml = `<div class="bw-sec bw-sec-providers"><h2><span class="bw-sec-ico" aria-hidden="true">${bwIcon('layers')}</span>প্রোভাইডার <span class="bw-count">${providers.length} PROVIDERS</span></h2>
       <button class="bw-sec-link" type="button" data-bw-open="providers">সব দেখুন ${bwIcon('chevron')}</button></div>
-    <div class="bw-providers" role="list">
+    <div class="bw-providers bw-prov-strip" role="list">
       ${providers.map((p) => {
         const logo = providerLogoCode(p);
         const brand = providerBrand(p);
         const count = providerCounts[p.name] ?? 0;
-        return `<a class="bw-prov" href="#/provider/${esc(p.slug)}" style="--pc:${esc(brand)}" role="listitem" aria-label="${esc(p.name)} — ${fmtNum(count)} games">
+        return `<a class="bw-prov bw-prov-tile" href="#/provider/${esc(p.slug)}" style="--pc:${esc(brand)}" role="listitem" aria-label="${esc(p.name)} — ${fmtNum(count)} games">
         <span class="bw-prov-ico${logo ? ' has-logo' : ''}${logo && WIDE_LOGO_CODES.has(logo) ? ' is-wide' : ''}" aria-hidden="true">
           <span class="bw-prov-emoji">${esc(p.icon || '🎮')}</span>
           ${logo ? `<img class="bw-prov-logo" src="/img/ag/provider/${esc(logo)}.webp" alt="" loading="lazy" decoding="async" onerror="this.parentElement.classList.remove('has-logo');this.remove()" />` : ''}
@@ -596,11 +596,10 @@ export async function renderHomeLobby(ctx, opts = {}) {
         <span class="bw-prov-arrow" aria-hidden="true">${bwIcon('chevron')}</span>
       </a>`;
       }).join('')}
-      ${providers.length % 2 === 1 ? `<button class="bw-prov bw-prov-all" type="button" data-bw-open="providers" aria-label="See all providers">
+      <button class="bw-prov bw-prov-tile bw-prov-all" type="button" data-bw-open="providers" aria-label="See all providers">
         <span class="bw-prov-ico bw-prov-all-ico" aria-hidden="true">${bwIcon('grid')}</span>
-        <span class="bw-prov-info"><b>All Providers</b><span class="bw-prov-count"><em>${providers.length}</em> brands</span></span>
-        <span class="bw-prov-arrow" aria-hidden="true">${bwIcon('chevron')}</span>
-      </button>` : ''}
+        <span class="bw-prov-info"><b>All</b><span class="bw-prov-count"><em>${providers.length}</em> brands</span></span>
+      </button>
     </div>`;
 
   /* section head + tools */

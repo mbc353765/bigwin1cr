@@ -2340,3 +2340,91 @@
   .bw-dep-method .pm-logo { height: 52px; }
   .bw-dep-method .pm-txt b { font-size: 13.5px; }
 }
+
+/* ============================================================
+   Lobby provider strip (compact horizontal logo rail)
+   Scoped to .bw-sec-providers so the all-providers sheet keeps
+   its richer 2-column/row card treatment.
+   ============================================================ */
+.bw-sec-providers { margin: 8px 2px 2px; gap: 8px; }
+.bw-sec-providers h2 { font-size: 15px; }
+.bw-providers.bw-prov-strip {
+  display: flex;
+  flex-wrap: nowrap;
+  grid-template-columns: none;
+  align-items: stretch;
+  gap: 5px;
+  margin: 0 -2px 2px;
+  padding: 2px 2px 4px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scroll-snap-type: x proximity;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+}
+.bw-providers.bw-prov-strip::-webkit-scrollbar { display: none; }
+.bw-prov-strip .bw-prov {
+  flex: 0 0 88px;
+  width: 88px;
+  min-width: 88px;
+  min-height: 0;
+  height: 98px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 9px 3px 8px;
+  border-radius: 15px;
+  text-align: center;
+  scroll-snap-align: start;
+  background:
+    radial-gradient(110% 90% at 50% 0%, color-mix(in srgb, var(--pc, #7c5cff) 16%, transparent), transparent 62%),
+    linear-gradient(165deg, rgba(20, 24, 45, 0.96), rgba(9, 11, 24, 0.98));
+  border: 1px solid color-mix(in srgb, var(--pc, #7c5cff) 26%, rgba(255, 255, 255, 0.08));
+  box-shadow: 0 5px 14px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+.bw-prov-strip .bw-prov::before { display: none; }
+.bw-prov-strip .bw-prov:hover {
+  transform: translateY(-1px);
+  border-color: color-mix(in srgb, var(--pc, #7c5cff) 55%, transparent);
+  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.42), 0 0 14px color-mix(in srgb, var(--pc, #7c5cff) 18%, transparent);
+}
+.bw-prov-strip .bw-prov-ico,
+.bw-prov-strip .bw-prov-ico.is-wide {
+  width: 46px;
+  height: 46px;
+  border-radius: 13px;
+  background: radial-gradient(95% 95% at 28% 16%, color-mix(in srgb, var(--pc, #7c5cff) 24%, #1b2040), #090c19 78%);
+  border: 1px solid color-mix(in srgb, var(--pc, #7c5cff) 32%, rgba(255, 255, 255, 0.1));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 3px 9px rgba(0, 0, 0, 0.4);
+}
+.bw-prov-strip .bw-prov-logo,
+.bw-prov-strip .bw-prov-ico.is-wide .bw-prov-logo { padding: 5px 4px; filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.45)); }
+.bw-prov-strip .bw-prov-info { align-items: center; flex: 0 0 auto; width: 100%; gap: 0; }
+.bw-prov-strip .bw-prov b { font-size: 11px; font-weight: 800; letter-spacing: -0.03em; line-height: 1.2; text-align: center; max-width: 100%; }
+.bw-prov-strip .bw-prov-count,
+.bw-prov-strip .bw-prov-arrow { display: none; }
+.bw-prov-strip .bw-prov-all {
+  --pc: #ffc94a;
+  background: linear-gradient(160deg, rgba(255, 201, 74, 0.1), rgba(123, 63, 242, 0.08));
+  border: 1px dashed rgba(255, 201, 74, 0.4);
+  box-shadow: 0 5px 14px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+.bw-prov-strip .bw-prov-all .bw-prov-ico { background: linear-gradient(150deg, rgba(255, 201, 74, 0.22), rgba(123, 63, 242, 0.14)); border-color: rgba(255, 201, 74, 0.34); }
+@media (min-width: 600px) {
+  .bw-providers.bw-prov-strip { gap: 10px; }
+  .bw-prov-strip .bw-prov { flex-basis: 98px; width: 98px; min-width: 98px; height: 102px; padding: 10px 6px 9px; }
+  .bw-prov-strip .bw-prov-ico,
+  .bw-prov-strip .bw-prov-ico.is-wide { width: 50px; height: 50px; }
+  .bw-prov-strip .bw-prov b { font-size: 11px; }
+}
+@media (min-width: 900px) {
+  .bw-sec-providers { margin: 10px 2px 4px; }
+  .bw-sec-providers h2 { font-size: 17px; }
+  .bw-providers.bw-prov-strip { gap: 10px; padding-bottom: 6px; }
+  .bw-prov-strip .bw-prov { flex-basis: 106px; width: 106px; min-width: 106px; height: 104px; border-radius: 16px; }
+  .bw-prov-strip .bw-prov-ico,
+  .bw-prov-strip .bw-prov-ico.is-wide { width: 50px; height: 50px; border-radius: 14px; }
+  .bw-prov-strip .bw-prov b { font-size: 12.5px; }
+}
