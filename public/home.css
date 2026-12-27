@@ -2090,3 +2090,193 @@
   .bw-float-btn { width: 44px; height: 44px; }
   .bw-float-btn .bw-float-ico .bw-svg { width: 18px; height: 18px; }
 }
+
+/* ============================================================
+   Profile — LIGHT Baji9 Member Center variant
+   Scoped to .bw-profile-route (profile route only). The rest of
+   the app keeps its dark premium lobby styling.
+   ============================================================ */
+.bw-profile-route {
+  background: #ffffff;
+  color: #2b2f34;
+}
+.bw-profile-route::before {
+  content: "";
+  position: absolute; top: 0; left: 0; right: 0; height: 218px;
+  background: linear-gradient(160deg, #090a0e 0%, #17191e 58%, #2b2e34 100%);
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 0 74%);
+  pointer-events: none; z-index: 0;
+}
+.bw-profile-route .bw-main {
+  position: relative; z-index: 1;
+  padding-top: 16px;
+  background: transparent;
+}
+.bw-profile-route .bw-topbar {
+  background: linear-gradient(180deg, rgba(9, 10, 14, 0.98) 0%, rgba(9, 10, 14, 0.9) 78%, rgba(9, 10, 14, 0) 100%);
+}
+.bw-profile-route .bw-topbar::after { opacity: 0.45; }
+.bw-profile-route .bw-botnav {
+  background: linear-gradient(180deg, rgba(16, 17, 22, 0.97) 0%, rgba(6, 7, 10, 0.995) 100%);
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+/* ---------- light profile wrapper ---------- */
+.bw-profile-route .pf-wrap { max-width: 980px; margin: 0 auto; }
+
+/* ---------- silver-white glass hero card ---------- */
+.bw-profile-route .pf-hero { margin-bottom: 16px; }
+.bw-profile-route .pf-card {
+  position: relative; overflow: hidden; border-radius: 24px;
+  padding: 48px 18px 16px 24px;
+  background:
+    radial-gradient(300px 190px at 96% 4%, rgba(255, 255, 255, 0.95), transparent 66%),
+    radial-gradient(260px 200px at 0% 100%, rgba(196, 207, 220, 0.5), transparent 72%),
+    linear-gradient(135deg, #eef1f5 0%, #ffffff 36%, #e4e9ef 68%, #f4f6f8 100%);
+  border: 1px solid rgba(255, 255, 255, 0.95);
+  box-shadow:
+    0 14px 34px rgba(22, 30, 46, 0.24),
+    0 2px 6px rgba(22, 30, 46, 0.12),
+    inset 0 1px 0 rgba(255, 255, 255, 1),
+    inset 0 -2px 6px rgba(160, 172, 188, 0.22);
+}
+.bw-profile-route .pf-card::before {
+  background: linear-gradient(118deg, transparent 28%, rgba(255, 255, 255, 0.7) 46%, transparent 62%);
+}
+.bw-profile-route .pf-crown {
+  right: -22px; top: 26px; width: 210px; height: 158px;
+  color: rgba(132, 152, 174, 0.22);
+}
+.bw-profile-route .pf-ribbon {
+  top: 0; right: 0;
+  height: 42px; padding: 0 10px 0 15px; gap: 6px;
+  border-radius: 0 24px 0 18px;
+  background: linear-gradient(135deg, #ec4b52 0%, #e2373f 42%, #c81f2a 100%);
+  font-size: 13px; font-weight: 800; letter-spacing: 0.01em;
+  box-shadow: 0 5px 14px rgba(200, 31, 42, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.3);
+}
+.bw-profile-route .pf-ribbon .pf-svg { width: 17px; height: 17px; stroke-width: 1.9; }
+.bw-profile-route .pf-ribbon .pf-svg:last-child { width: 14px; height: 14px; opacity: 0.9; }
+
+.bw-profile-route .pf-card-top { gap: 14px; }
+.bw-profile-route .pf-avatar {
+  width: 86px; height: 86px; font-size: 30px; color: #fff;
+  border: 4px solid #ffffff;
+  box-shadow:
+    0 0 0 2px rgba(203, 168, 96, 0.55),
+    0 8px 20px rgba(30, 42, 60, 0.24),
+    inset 0 1px 0 rgba(255, 255, 255, 0.4);
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.28);
+}
+.bw-profile-route .pf-avatar-check {
+  background: linear-gradient(150deg, #ffe08a, #e8a12a);
+  color: #3a1c00;
+  border: 2px solid #ffffff;
+  box-shadow: 0 3px 8px rgba(30, 42, 60, 0.25);
+}
+.bw-profile-route .pf-id { gap: 5px; padding-top: 2px; }
+.bw-profile-route .pf-vip {
+  gap: 5px; padding: 5px 12px 5px 8px;
+  color: #ffffff; font-size: 11.5px; font-weight: 800; letter-spacing: 0.03em;
+  background: linear-gradient(180deg, #7a7f85 0%, #4d5258 48%, #34383d 100%);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  box-shadow: 0 3px 8px rgba(30, 40, 55, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+.bw-profile-route .pf-vip .pf-svg { color: #f2f4f7; width: 15px; height: 15px; }
+.bw-profile-route .pf-name-row { margin-left: -2px; }
+.bw-profile-route .pf-username {
+  font-size: 22px; font-weight: 900; letter-spacing: -0.02em; color: #17191c;
+  text-shadow: none;
+}
+.bw-profile-route .pf-copy { color: #26292d; }
+.bw-profile-route .pf-copy .pf-svg { width: 18px; height: 18px; stroke-width: 1.9; }
+.bw-profile-route .pf-copy:hover { background: rgba(30, 40, 55, 0.08); color: #17191c; }
+.bw-profile-route .pf-meta { font-size: 13px; color: #666b72; font-weight: 700; line-height: 1.4; }
+.bw-profile-route .pf-meta span { color: #6f747b; font-weight: 700; }
+
+.bw-profile-route .pf-balance-row { margin-top: 12px; padding: 0 2px 0 4px; }
+.bw-profile-route .pf-balance {
+  gap: 6px; font-size: 34px; font-weight: 900; letter-spacing: -0.02em;
+  color: #2b2f34; text-shadow: none;
+}
+.bw-profile-route .pf-cur { font-size: 24px; font-weight: 800; color: #3a3e44; }
+.bw-profile-route .pf-refresh {
+  width: 42px; height: 42px;
+  border: 1px solid rgba(160, 170, 182, 0.32);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.72), rgba(232, 236, 240, 0.55));
+  color: #8f959d;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 2px 6px rgba(40, 50, 65, 0.1);
+}
+.bw-profile-route .pf-refresh .pf-svg { width: 20px; height: 20px; stroke-width: 2; }
+.bw-profile-route .pf-refresh:hover {
+  background: #ffffff; border-color: rgba(201, 164, 92, 0.55); color: #c9a45c;
+}
+
+.bw-profile-route .pf-actions { gap: 9px; margin-top: 13px; }
+.bw-profile-route .pf-act,
+.bw-profile-route .pf-act-primary {
+  min-height: 44px; padding: 0 6px; border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.95);
+  background: linear-gradient(180deg, #ffffff 0%, #f4f6f8 48%, #e7eaee 100%);
+  color: #2c3035; font-size: 13px; font-weight: 800; letter-spacing: 0;
+  box-shadow:
+    0 4px 10px rgba(35, 45, 62, 0.16),
+    inset 0 1px 0 #ffffff,
+    inset 0 -2px 4px rgba(160, 170, 185, 0.28);
+  text-shadow: none;
+}
+.bw-profile-route .pf-act:hover { filter: brightness(1.03); }
+.bw-profile-route .pf-act:active { transform: scale(0.97); }
+
+/* ---------- Member Center heading + grid ---------- */
+.bw-profile-route .pf-mc-head { gap: 12px; margin: 6px 2px 14px; }
+.bw-profile-route .pf-mc-pill {
+  height: 29px; padding: 0 14px;
+  font-size: 12.5px; font-weight: 600; letter-spacing: 0; color: #2f3237;
+  background: #d9dbde;
+  border: none; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55);
+}
+.bw-profile-route .pf-mc-head i {
+  height: 1px;
+  background: linear-gradient(90deg, #d6d9dd, rgba(214, 217, 221, 0.25));
+}
+
+.bw-profile-route .pf-grid {
+  gap: 20px 4px; padding: 10px 0 14px;
+}
+.bw-profile-route .pf-item { gap: 9px; min-height: 96px; padding: 2px 2px 0; }
+.bw-profile-route .pf-ico {
+  width: 54px; height: 54px;
+  color: #c9a45c;
+  background:
+    radial-gradient(circle at 36% 28%, #fffdf4 0%, #fdf3dc 52%, #f9eac8 100%);
+  border: 1px solid rgba(232, 212, 168, 0.55);
+  box-shadow: 0 3px 8px rgba(201, 164, 92, 0.13), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+.bw-profile-route .pf-ico .pf-svg { width: 26px; height: 26px; stroke-width: 1.6; }
+.bw-profile-route .pf-badge {
+  top: -4px; right: -6px; min-width: 22px; height: 22px; padding: 0 6px;
+  font-size: 11px; font-weight: 800;
+  background: #e2373f;
+  border: 2px solid #ffffff;
+  box-shadow: 0 2px 6px rgba(226, 55, 63, 0.35);
+}
+.bw-profile-route .pf-label {
+  font-size: 14px; font-weight: 600; color: #2f3237; line-height: 1.28;
+  letter-spacing: -0.01em;
+}
+.bw-profile-route .pf-item-danger .pf-label { color: #2f3237; }
+.bw-profile-route .pf-foot-note { color: #a3a8af; margin-top: 6px; }
+
+@media (max-width: 359px) {
+  .bw-profile-route .pf-label { font-size: 12.5px; }
+  .bw-profile-route .pf-ico { width: 48px; height: 48px; }
+  .bw-profile-route .pf-avatar { width: 76px; height: 76px; }
+}
+@media (min-width: 900px) {
+  .bw-profile-route .pf-card { padding: 54px 28px 22px 32px; }
+  .bw-profile-route .pf-grid { gap: 26px 10px; }
+  .bw-profile-route .pf-label { font-size: 15px; }
+  .bw-profile-route .pf-ico { width: 58px; height: 58px; }
+  .bw-profile-route .pf-ico .pf-svg { width: 28px; height: 28px; }
+}

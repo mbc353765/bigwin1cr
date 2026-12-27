@@ -231,7 +231,7 @@ export function bwShell(ctx, active, content) {
   const isLobby = active === 'lobby';
   const langHtml = lang === 'en' ? '<span class="bw-lang-en">EN</span>' : bwIcon('flagBD');
   return `
-  <div class="player-shell bw-shell">
+  <div class="player-shell bw-shell${active === 'profile' ? ' bw-profile-route' : ''}">
     <header class="bw-topbar">
       <a class="bw-brand" href="#/lobby" aria-label="BigWin1CR Lobby">
         <span class="bw-logo">B</span>

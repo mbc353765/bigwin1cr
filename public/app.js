@@ -1132,7 +1132,7 @@ async function renderProfile() {
   const msgCount = announcements.length;
   const tierLabel = /^vip/i.test(String(p.tier || '')) ? p.tier : `VIP ${p.tier || 'Member'}`;
   const balText = Number(p.balance || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  const ribbonLabel = p.kyc === 'verified' ? 'Verified' : 'Member';
+  const ribbonLabel = 'Sign In';
 
   const items = [
     { label: 'My Rewards', icon: 'rewards', sheet: 'rewards', badge: rewardsCount },
@@ -1285,6 +1285,8 @@ function renderMaintenance() {
 async function render() {
   const route = parseHash();
   state.route = route;
+  // Route-scoped shell theme: light profile only, restore dark chrome on other routes.
+  document.querySelector('.bw-shell')?.classList.toggle('bw-profile-route', route.name === 'profile');
   if (!state.meta) await loadMeta();
   if (state.meta?.maintenance) { renderMaintenance(); return; }
 
