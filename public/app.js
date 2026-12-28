@@ -778,7 +778,8 @@ const PF_ICON_PATHS = {
   invite: '<circle cx="10" cy="8" r="3.2"/><path d="M4 20a6 6 0 0 1 12 0"/><path d="M19 8v6"/><path d="M16 11h6"/>',
   mission: '<rect x="4" y="9" width="16" height="11" rx="2"/><path d="M3 9h18"/><path d="M12 9v11"/><path d="M12 9C10.5 6 7 5.5 6.5 7.5 6.1 9 9 9 12 9Zm0 0c1.5-3 5-3.5 5.5-1.5C17.9 9 15 9 12 9Z"/>',
   rebate: '<path d="M9 3h6l-1.5 3h-3L9 3Z"/><path d="M7.5 6h9l1.8 5.5a6 6 0 1 1-12.6 0L7.5 6Z"/><path d="M9.5 14l5-4"/><circle cx="9.8" cy="14.5" r=".9" fill="currentColor" stroke="none"/><circle cx="14.2" cy="11" r=".9" fill="currentColor" stroke="none"/>',
-  message: '<circle cx="12" cy="12" r="9"/><path d="M15.5 9v4.3a2 2 0 0 0 3.7 1A7.2 7.2 0 1 0 15 18.3"/><circle cx="12" cy="12" r="3.3"/>',
+  message: '<circle cx="12" cy="12" r="4"/><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8"/>',
+  vipstar: '<circle cx="12" cy="9.5" r="6"/><path d="M12 6.4l1 2 2.2.3-1.6 1.6.4 2.2-2-1-2 1 .4-2.2-1.6-1.6 2.2-.3 1-2Z"/><path d="M8.6 14.8 7 21l5-2 5 2-1.6-6.2"/>',
   suggestion: '<path d="M4 5h16v11H9.5L5 19.5V16H4V5Z"/><path d="M12 7.2l1.1 2.2 2.4.3-1.7 1.7.4 2.4-2.2-1.1-2.2 1.1.4-2.4-1.7-1.7 2.4-.3L12 7.2Z"/>',
   service: '<path d="M4.5 13v-1.5a7.5 7.5 0 0 1 15 0V13"/><rect x="3" y="12.5" width="4" height="6" rx="1.6"/><rect x="17" y="12.5" width="4" height="6" rx="1.6"/><path d="M19 18.5a3 3 0 0 1-3 2.5h-2.5"/>',
   help: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.3a2.6 2.6 0 1 1 3.8 2.3c-.9.5-1.3 1-1.3 2"/><circle cx="12" cy="16.8" r=".9" fill="currentColor" stroke="none"/>',
@@ -1116,12 +1117,14 @@ async function renderProfile() {
   $('#app').innerHTML = shell('profile', `<div class="loading-screen"><span class="spinner"></span><span>Member Center লোড হচ্ছে…</span></div>`);
   let d, promos = [];
   try {
-    const [prof, promoRes] = await Promise.all([
+    const [prof, promoRes, vipRes] = await Promise.all([
       api('/profile'),
       api('/promotions').catch(() => null),
+      api('/vip').catch(() => null),
     ]);
     d = prof.data;
     promos = promoRes?.data || [];
+    var vipPlayer = vipRes?.data?.player || null;
   } catch (e) {
     $('#view').innerHTML = `<div class="empty-state"><div class="big">👤</div><b>প্রোফাইল লোড হয়নি</b>${esc(e.message)}</div>`;
     return;
@@ -1131,7 +1134,8 @@ async function renderProfile() {
   const announcements = (state.meta?.announcements || []).filter((a) => a.active !== false);
   const rewardsCount = promos.filter((x) => !x.claimed).length;
   const msgCount = announcements.length;
-  const tierLabel = /^vip/i.test(String(p.tier || '')) ? p.tier : `VIP ${p.tier || 'Member'}`;
+  const levelCode = String(vipPlayer?.levelCode || '').trim();
+  const tierLabel = levelCode ? `VIP${levelCode.replace(/^V/i, '')}` : (/^vip/i.test(String(p.tier || '')) ? p.tier : `VIP ${p.tier || 'Member'}`);
   const balText = Number(p.balance || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const ribbonLabel = 'Sign In';
 
@@ -1165,17 +1169,16 @@ async function renderProfile() {
     <div class="pf-wrap">
       <section class="pf-hero" aria-label="Profile card">
         <div class="pf-card">
-          <svg class="pf-crown" viewBox="0 0 200 150" aria-hidden="true"><path d="M20 108 8 42l46 31L100 16l46 57 46-31-12 66Z" fill="currentColor"/><rect x="20" y="116" width="160" height="16" rx="5" fill="currentColor"/></svg>
+          <svg class="pf-crown" viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="76" fill="none" stroke="currentColor" stroke-width="9"/><circle cx="100" cy="100" r="62" fill="currentColor" opacity=".2"/><path d="M100 42l15 31 34 5-25 24 6 34-30-16-30 16 6-34-25-24 34-5 15-31Z" fill="currentColor"/><path d="M76 112l12-24 12 15 12-15 12 24Z" fill="#ffffff" opacity=".55"/></svg>
           <button class="pf-ribbon" type="button" data-pf-sheet="account" aria-label="Account status">
             ${pfSvg('check')}<span>${ribbonLabel}</span>${pfSvg('chevron')}
           </button>
           <div class="pf-card-top">
             <div class="pf-avatar" style="background:${avatarBg(p.avatarHue ?? 220)}">
               <span>${esc(initials(p.name))}</span>
-              ${p.kyc === 'verified' ? `<i class="pf-avatar-check" title="KYC verified">${pfSvg('shield')}</i>` : ''}
             </div>
             <div class="pf-id">
-              <span class="pf-vip">${pfSvg('shield')}<b>${esc(tierLabel)}</b></span>
+              <span class="pf-vip">${pfSvg('vipstar')}<b>${esc(tierLabel)}</b></span>
               <div class="pf-name-row">
                 <b class="pf-username">${esc(p.username)}</b>
                 <button class="pf-copy" type="button" data-bw-copy="${esc(p.username)}" aria-label="Copy username">${pfSvg('copy')}</button>

@@ -454,6 +454,9 @@ function renderVipHtml(data) {
     <div class="rw-tabs" role="tablist" aria-label="VIP sections">
       ${tabs.map((t) => `<button class="rw-tab ${activeTab === t.key ? 'active' : ''}" type="button" role="tab" title="${esc(t.full)}" aria-label="${esc(t.full)}" aria-selected="${activeTab === t.key ? 'true' : 'false'}" data-vip-tab="${t.key}">${esc(t.label)}${t.badge ? `<span class="rw-tab-badge">${t.badge}</span>` : ''}</button>`).join('')}
     </div>
+    <div class="rw-level-rail" aria-label="VIP level ladder">
+      ${(data.levels || []).map((l, i) => `<span class="rw-level-step ${i === st.levelIndex ? 'is-current' : i < st.levelIndex ? 'is-reached' : ''}">${esc(l.code)}</span>`).join('')}
+    </div>
     ${body}
     ${history}
   </div>`;

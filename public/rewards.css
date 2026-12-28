@@ -1327,3 +1327,168 @@
   .rw-refer-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .rw-code-row code { font-size: 15px; }
 }
+
+/* ============================================================
+   LV555-inspired premium polish pass (promotions / bonuses / VIP)
+   Deep black-glass panels, gold rims, emerald + violet accents.
+   ============================================================ */
+.rw-page {
+  --rw-gold: #ffd257;
+  --rw-gold-2: #fff0b8;
+  --rw-gold-3: #e89b12;
+  --rw-panel: rgba(12, 10, 22, 0.96);
+  --rw-panel-2: rgba(26, 17, 44, 0.94);
+  --rw-line: rgba(255, 210, 87, 0.2);
+  padding-bottom: 14px;
+}
+.rw-page .rw-card,
+.rw-page .rw-program,
+.rw-page .rw-grant,
+.rw-page .rw-promo-card {
+  background:
+    radial-gradient(120% 90% at 100% 0%, rgba(255, 210, 87, 0.1), transparent 52%),
+    radial-gradient(100% 100% at 0% 100%, rgba(139, 92, 246, 0.14), transparent 58%),
+    linear-gradient(168deg, rgba(24, 16, 40, 0.96), rgba(9, 8, 16, 0.98));
+  border: 1px solid rgba(255, 210, 87, 0.22);
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.07);
+}
+.rw-page .rw-program::before,
+.rw-page .rw-promo-card::before {
+  content: "";
+  position: absolute; left: 0; right: 0; top: 0; height: 3px;
+  background: linear-gradient(90deg, #ffd257, rgba(255, 210, 87, 0.2) 40%, rgba(139, 92, 246, 0.6) 100%);
+  opacity: 0.9; pointer-events: none;
+}
+.rw-page .rw-program,
+.rw-page .rw-promo-card { position: relative; padding: 14px; }
+.rw-page .rw-program-art,
+.rw-page .rw-promo-art {
+  width: 62px; height: 62px; border-radius: 17px;
+  border: 1.5px solid rgba(255, 215, 130, 0.55);
+  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.45), 0 0 0 2px rgba(255, 210, 87, 0.1);
+  object-fit: cover; flex: none;
+}
+.rw-page .rw-program-titles h3,
+.rw-page .rw-promo-titles h3 { font-size: 14.5px; font-weight: 800; line-height: 1.3; }
+.rw-page .rw-program-headline { font-size: 32px; letter-spacing: -0.03em; }
+.rw-page .rw-program-sub { font-size: 11.5px; line-height: 1.5; }
+.rw-page .rw-program-chip,
+.rw-page .rw-promo-badge {
+  border-radius: 999px; padding: 4px 10px; font-size: 9.5px; font-weight: 900;
+  letter-spacing: 0.06em; box-shadow: 0 4px 10px rgba(0, 0, 0, 0.3);
+}
+.rw-page .rw-btn { border-radius: 999px; min-height: 46px; font-size: 13.5px; }
+.rw-page .rw-btn-gold {
+  background: linear-gradient(180deg, #fff6d2 0%, #ffd257 42%, #f0a015 100%);
+  box-shadow: 0 8px 20px rgba(255, 165, 25, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+}
+.rw-page .rw-tab {
+  min-height: 42px; padding: 0 12px; font-size: 12px; border-radius: 999px;
+  background: linear-gradient(180deg, rgba(38, 28, 62, 0.9), rgba(14, 11, 24, 0.95));
+  border-color: rgba(255, 210, 87, 0.14);
+}
+.rw-page .rw-tab.active {
+  background: linear-gradient(180deg, #fff3c2 0%, #ffd257 50%, #ef9c10 100%);
+  border-color: #fff6d8;
+  box-shadow: 0 8px 20px rgba(255, 165, 25, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+}
+.rw-page .rw-tab-badge {
+  background: linear-gradient(160deg, #ff5d7a, #d81e45);
+  box-shadow: 0 2px 6px rgba(216, 30, 69, 0.45);
+}
+.rw-page .rw-topbar-title h1 { font-size: 21px; }
+.rw-page .rw-topbar-pill { min-height: 36px; padding: 0 12px; }
+
+/* VIP level ladder rail */
+.rw-level-rail {
+  display: flex; align-items: center; gap: 4px;
+  margin: 0 0 12px; padding: 8px 10px;
+  border-radius: 16px;
+  border: 1px solid rgba(255, 210, 87, 0.18);
+  background: linear-gradient(180deg, rgba(20, 14, 34, 0.92), rgba(8, 7, 14, 0.96));
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  overflow: hidden;
+}
+.rw-level-step {
+  flex: 1 1 0; min-width: 0;
+  display: inline-flex; align-items: center; justify-content: center;
+  height: 26px; border-radius: 999px;
+  font-size: 10px; font-weight: 800; letter-spacing: 0.01em;
+  color: #8f86a6;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  white-space: nowrap;
+}
+.rw-level-step.is-reached {
+  color: #ffe9a8;
+  background: rgba(255, 210, 87, 0.12);
+  border-color: rgba(255, 210, 87, 0.3);
+}
+.rw-level-step.is-current {
+  color: #2a1300;
+  background: linear-gradient(180deg, #fff3c2, #ffd257 55%, #ef9c10);
+  border-color: #fff6d8;
+  box-shadow: 0 3px 9px rgba(255, 170, 30, 0.45);
+  transform: scale(1.06);
+}
+
+/* VIP hero + bonus tabs */
+.rw-page .rw-vip-hero {
+  border-color: rgba(255, 210, 87, 0.4);
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.5), 0 0 26px rgba(255, 190, 50, 0.12);
+}
+.rw-page .rw-hero-code { font-size: 42px; }
+.rw-page .rw-vip-hero-inner { padding: 18px 14px 16px; }
+.rw-page .rw-prog-panel { padding: 13px 14px 16px; gap: 11px; }
+.rw-page .rw-prog-track { height: 9px; }
+.rw-page .rw-ladder-row {
+  border-radius: 16px;
+  background: linear-gradient(150deg, rgba(30, 21, 50, 0.9), rgba(10, 8, 18, 0.96));
+  border-color: rgba(255, 255, 255, 0.07);
+}
+.rw-page .rw-ladder-row.is-current {
+  border-color: rgba(255, 210, 87, 0.65);
+  background:
+    radial-gradient(120% 160% at 100% 0%, rgba(255, 210, 87, 0.2), transparent 60%),
+    linear-gradient(120deg, rgba(64, 38, 108, 0.75), rgba(18, 11, 32, 0.9));
+  box-shadow: inset 0 0 0 1px rgba(255, 210, 87, 0.14), 0 10px 22px rgba(0, 0, 0, 0.32);
+}
+.rw-page .rw-claim-banner {
+  border-color: rgba(255, 210, 87, 0.4);
+  background:
+    radial-gradient(120% 140% at 100% 0%, rgba(255, 210, 87, 0.24), transparent 55%),
+    linear-gradient(140deg, rgba(42, 26, 72, 0.94), rgba(12, 9, 22, 0.97));
+}
+.rw-page .rw-bonus-hero { border-color: rgba(255, 210, 87, 0.36); }
+.rw-page .rw-bonus-amount { font-size: 29px; }
+
+/* Promotions grid + hero */
+.rw-page .rw-promo-hero {
+  border-color: rgba(255, 210, 87, 0.34);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
+}
+.rw-page .rw-promo-hero-inner { padding: 18px 16px; }
+.rw-page .rw-promo-hero-inner h1 { font-size: 26px; }
+.rw-page .rw-promo-hero-stats span {
+  border-color: rgba(255, 210, 87, 0.32);
+  background: rgba(10, 8, 18, 0.66);
+  color: var(--rw-gold-2);
+}
+.rw-page .rw-promo-amount { font-size: 30px; }
+.rw-page .rw-promo-desc { font-size: 11.5px; line-height: 1.55; }
+.rw-page .rw-promo-desc-bn { font-size: 11px; line-height: 1.55; }
+.rw-page .rw-promo-grid { gap: 12px; }
+@media (min-width: 560px) {
+  .rw-page .rw-promo-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .rw-page .rw-program-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 359px) {
+  .rw-page .rw-tab { padding: 0 9px; font-size: 11px; }
+  .rw-page .rw-level-step { font-size: 9px; height: 24px; }
+  .rw-page .rw-program-art, .rw-page .rw-promo-art { width: 54px; height: 54px; }
+}
+@media (max-width: 380px) {
+  .rw-page .rw-tabs { gap: 4px; }
+  .rw-page .rw-tab { padding: 0 8px; font-size: 10.5px; min-height: 40px; }
+  .rw-page .rw-tab-badge { min-width: 15px; height: 15px; font-size: 9px; padding: 0 3px; }
+}
