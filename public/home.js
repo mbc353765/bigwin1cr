@@ -233,9 +233,8 @@ export function bwShell(ctx, active, content) {
   return `
   <div class="player-shell bw-shell${active === 'profile' ? ' bw-profile-route' : ''}">
     <header class="bw-topbar">
-      <a class="bw-brand" href="#/lobby" aria-label="BigWin1CR Lobby">
-        <span class="bw-logo">B</span>
-        <span class="bw-brand-text"><b>BigWin1CR</b><small>${demo ? 'DEMO LOBBY' : '<span class="bw-live-dot">●</span> LIVE LOBBY'}</small></span>
+      <a class="bw-brand bw-brand-logo" href="#/lobby" aria-label="BigWin1CR Lobby">
+        <img class="bw-brand-img" src="/img/home/brand-logo.webp" alt="BigWin1CR" width="360" height="209" decoding="async" />
       </a>
       <nav class="bw-topnav" aria-label="Primary">
         ${TOP_NAV.map((n) => `<a href="${n.hash}" class="${active === n.key ? 'active' : ''}">${n.label}</a>`).join('')}
@@ -382,7 +381,7 @@ function buildHeroSlides(allGames) {
   };
   const defs = [
     {
-      names: ['super ace'], codes: ['AG_WG_3040', 'AG_TADA_SuperAce_49'], theme: 'gold', tag: 'LOBBY #1 HIT',
+      names: ['super ace'], codes: ['AG_WG_3040', 'AG_TADA_SuperAce_49'], theme: 'emerald', tag: 'ROYAL ACE • #1 HIT',
       sub: 'Golden crown, ruby gems & big-win free spins — the lobby favourite.',
       fallback: { title: 'Super Ace', provider: 'JILI', cover: '/img/home/super-ace.webp' },
     },
@@ -397,12 +396,12 @@ function buildHeroSlides(allGames) {
       fallback: { title: 'Sweet Bonanza', provider: 'Pragmatic Play', cover: '/img/home/sweet-bonanza.webp' },
     },
     {
-      names: ['fortune tiger'], codes: ['126', 'AG_WG_3031'], theme: 'orange', tag: 'PGSOFT FAVOURITE',
+      names: ['fortune tiger'], codes: ['126', 'AG_WG_3031'], theme: 'gold', tag: 'MEGA JACKPOT',
       sub: 'Golden tiger, lucky coins and daily jackpot thrills.',
       fallback: { title: 'Fortune Tiger', provider: 'PGSoft', cover: '/img/home/fortune-tiger.webp' },
     },
     {
-      names: ['money coming 2', 'money coming'], codes: ['AG_TADA_MONEYCOMING2_543V2', 'AG_JILI_200401', 'AG_TADA_MoneyComing_51'], theme: 'green', tag: 'FAN FAVOURITE',
+      names: ['money coming 2', 'money coming'], codes: ['AG_TADA_MONEYCOMING2_543V2', 'AG_JILI_200401', 'AG_TADA_MoneyComing_51'], theme: 'green', tag: 'CASH STORM',
       sub: 'Stack the cash reels and chase the rising multiplier.',
       fallback: { title: 'Money Coming 2', provider: 'JILI', cover: '/img/home/money-coming.webp' },
     },
@@ -421,14 +420,24 @@ function buildHeroSlides(allGames) {
     const rawTitle = String(g?.name || '').trim();
     const codeLikeTitle = !rawTitle || /^[A-Z0-9 _-]*\d[A-Z0-9 _-]*$/.test(rawTitle);
     slides.push({
-      theme: d.theme, tag: d.tag, sub: d.sub, cover, realCover,
+      theme: d.theme, tag: d.tag, sub: d.sub, cover, realCover, banner: cover,
       title: codeLikeTitle ? d.fallback.title : rawTitle,
       provider: g?.provider || d.fallback.provider,
       href: g ? `#/game/${encodeURIComponent(g.id)}` : '#/lobby',
       providerHref: `#/provider/${providerSlug(g?.provider || d.fallback.provider)}`,
     });
   }
-  return slides;
+  const brandSlides = [
+    {
+      brand: true, theme: 'gold', title: 'নতুন বছরে ২০২৭', banner: '/img/home/hero-newyear-2027.webp',
+      href: '#/deposit', cta: 'ডিপোজিট করুন', aria: 'BigWin1CR — নতুন বছরে ২০২৭, এখনই ডিপোজিট করুন',
+    },
+    {
+      brand: true, theme: 'violet', title: 'BigWin1CR', banner: '/img/home/hero-brand-logo.webp',
+      href: '#/promotions', cta: 'প্রোমোশন দেখুন', aria: 'BigWin1CR — প্রোমোশন ও অফার দেখুন',
+    },
+  ];
+  return [...brandSlides, ...slides];
 }
 
 function railSection(ctx, { id, icon, title, subtitle, count, linkHtml, games, emptyText, emptyIcon = 'gamepad' }) {
@@ -519,12 +528,22 @@ export async function renderHomeLobby(ctx, opts = {}) {
   const heroSlides = buildHeroSlides(allGames);
   const providerTotal = (meta.providers || ctx.PROVIDER_FALLBACK || []).length;
   const heroHtml = `<section class="bw-hero" id="bwHero" aria-label="Featured games carousel">
-    <span class="bw-hero-tag"><i></i> LIVE LOBBY</span>
+    <span class="bw-hero-tag"><i></i> LIVE LOBBY <em>UHD</em></span>
     <div class="bw-hero-slides">
       ${heroSlides.map((s, i) => {
+        if (s.brand) {
+          return `<div class="bw-hero-slide bw-hero-slide-brand theme-${s.theme} ${i === 0 ? 'active' : ''}" data-slide="${i}">
+          <img class="bw-hero-bg-blur" src="${esc(s.banner)}" alt="" aria-hidden="true" decoding="async" />
+          <img class="bw-hero-bg bw-hero-bg-contain" src="${esc(s.banner)}" alt="${esc(s.aria)}" ${i === 0 ? 'fetchpriority="high"' : 'loading="lazy"'} decoding="async" />
+          <a class="bw-hero-brand-link" href="${esc(s.href)}" aria-label="${esc(s.aria)}">
+            <span class="bw-hero-brand-cta">${bwIcon('gift')} ${esc(s.cta)} ${bwIcon('chevron')}</span>
+          </a>
+        </div>`;
+        }
         const ps = providerStyle(s.provider);
         return `<div class="bw-hero-slide theme-${s.theme} ${i === 0 ? 'active' : ''}" data-slide="${i}">
-          <img class="bw-hero-bg" src="${esc(s.cover)}" alt="" aria-hidden="true" ${i === 0 ? '' : 'loading="lazy"'} decoding="async" onerror="this.remove()" />
+          <img class="bw-hero-bg bw-hero-bg-game" src="${esc(s.banner)}" alt="" aria-hidden="true" ${i === 0 ? 'fetchpriority="high"' : 'loading="lazy"'} decoding="async" onerror="this.src='${esc(s.cover)}'" />
+          <img class="bw-hero-poster-glow" src="${esc(s.cover)}" alt="" aria-hidden="true" loading="lazy" decoding="async" onerror="this.remove()" />
           <div class="bw-hero-glow" aria-hidden="true"></div>
           <div class="bw-hero-copy">
             <span class="bw-hero-eyebrow">${bwIcon(s.realCover ? 'flame' : 'slots')} ${esc(s.tag)}</span>

@@ -1134,3 +1134,19 @@ table.table { width: 100%; border-collapse: collapse; font-size: 13px; min-width
   .pay-method .pm-logo { height: 44px; }
   .pay-method .pm-body b { font-size: 12.5px; }
 }
+
+/* user brand logo for login / auth screen */
+.brand.brand-logo { gap: 10px; align-items: center; }
+.brand-logo-img {
+  display: block; height: 56px; width: auto; max-width: 190px;
+  border-radius: 12px;
+  filter: drop-shadow(0 6px 16px rgba(245, 185, 66, 0.35));
+}
+.brand-merchant {
+  display: block; font-size: 10px; font-weight: 700; color: var(--muted);
+  letter-spacing: 0.14em; text-transform: uppercase;
+}
+@media (max-width: 520px) {
+  .brand-logo-img { height: 46px; max-width: 150px; }
+  .brand-merchant { display: none; }
+}
