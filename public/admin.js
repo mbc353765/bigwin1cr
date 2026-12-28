@@ -173,6 +173,7 @@ const SECTIONS = [
   { key: 'promotions', label: 'প্রমোশন', en: 'Promotions', icon: '🎁' },
   { key: 'vip', label: 'VIP ম্যানেজমেন্ট', en: 'VIP', icon: '👑' },
   { key: 'announcements', label: 'ঘোষণা', en: 'Announcements', icon: '📣' },
+  { key: 'brand', label: 'ব্র্যান্ড ও ব্যানার', en: 'Brand & Banners', icon: '🖼️' },
   { key: 'reports', label: 'রিপোর্ট', en: 'Reports', icon: '📊' },
   { key: 'audit', label: 'অডিট লগ', en: 'Audit', icon: '📝' },
   { key: 'settings', label: 'সেটিংস', en: 'Settings', icon: '⚙️' },
@@ -1390,6 +1391,193 @@ async function renderAnnouncements() {
   }));
 }
 
+/* ------------------------------ brand & banners ------------------------------ */
+function brandFileToDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result || ''));
+    r.onerror = () => reject(new Error('ফাইল পড়া যায়নি'));
+    r.readAsDataURL(file);
+  });
+}
+
+async function uploadBrandImage(file) {
+  if (!file) throw new Error('কোনো ফাইল নির্বাচন করা হয়নি');
+  if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) throw new Error('শুধু PNG, JPEG বা WebP ছবি অনুমোদিত');
+  if (file.size > 5 * 1024 * 1024) throw new Error('ছবির সাইজ ৫ MB-এর কম হতে হবে');
+  const dataUrl = await brandFileToDataUrl(file);
+  const res = await api('/admin/brand/upload', { method: 'POST', body: { dataUrl } });
+  return res.data.url;
+}
+
+async function renderBrand() {
+  const data = (await api('/admin/brand')).data;
+  const draft = {
+    logo: data.logo || '/img/home/brand-logo.webp',
+    banners: (Array.isArray(data.banners) ? data.banners : []).map((b, i) => ({ ...b, order: i })),
+  };
+  const THEMES = ['gold', 'violet', 'pink', 'orange', 'green', 'emerald'];
+  const content = `
+    <div class="alert alert-demo mb-2"><span>🖼️</span><div><strong>Brand & Banners:</strong> লবি হিরো ব্যানার, সাইট লোগো, ক্রম ও toggle এখান থেকে নিয়ন্ত্রণ করুন। ছবি <span class="mono">data/uploads/</span>-এ সেভ হয় ও <span class="mono">/uploads/…</span> থেকে সার্ভ হয় — Docker/Render-এ <span class="mono">data/</span> volume persisted থাকে।</div></div>
+    <div class="panel-head">
+      <div><h2 style="margin:0;font-size:18px">🖼️ ব্র্যান্ড ও ব্যানার ম্যানেজার</h2><div class="muted small">Logo + lobby hero banners · ${draft.banners.length} banner(s)</div></div>
+      <button class="btn btn-violet" id="brandSaveTop" type="button">💾 Save changes</button>
+    </div>
+    <div class="brand-admin-grid">
+      <div class="card">
+        <div class="panel-head"><h3>🖼️ সাইট লোগো / Site logo</h3><span class="badge badge-violet">Top bar + login</span></div>
+        <div class="brand-logo-preview"><img id="brandLogoPreview" src="${esc(draft.logo)}" alt="Logo preview" decoding="async" onerror="this.onerror=null;this.src='/img/home/brand-logo.webp'" /></div>
+        <div class="row wrap" style="gap:8px">
+          <button class="btn btn-violet btn-sm" id="brandLogoBtn" type="button">⬆️ Upload / Replace logo</button>
+          <button class="btn btn-sm btn-ghost" id="brandLogoReset" type="button">Reset default</button>
+        </div>
+        <input type="file" id="brandLogoInput" class="hidden" accept="image/png,image/jpeg,image/webp" />
+        <p class="hint muted small" style="margin:10px 0 4px">PNG, JPEG বা WebP · সর্বোচ্চ ৫ MB · transparent logo প্রস্তাবিত (উচ্চতা ~৪৮px)।</p>
+        <div class="muted small mono" id="brandLogoPath" style="word-break:break-all">${esc(draft.logo)}</div>
+      </div>
+      <div class="card">
+        <div class="panel-head"><h3>🎞️ হিরো ব্যানার / Hero banners</h3><button class="btn btn-violet btn-sm" id="brandAddBanner" type="button">➕ Add banner</button></div>
+        <input type="file" id="brandBannerInput" class="hidden" accept="image/png,image/jpeg,image/webp" />
+        <p class="hint muted small" style="margin:0 0 10px">Enabled ব্যানারগুলো উপরের ক্রম অনুযায়ী লবি ক্যারোসেলে দেখাবে, এরপর আসল Agsoft গেম স্লাইড আসবে। PNG/JPEG/WebP · সর্বোচ্চ ৫ MB · প্রস্তাবিত 16:9 (1920×1080)।</p>
+        <div id="brandBannerList" class="col gap-sm"></div>
+      </div>
+    </div>
+    <div class="row wrap mt-2" style="gap:10px">
+      <button class="btn btn-violet" id="brandSave" type="button">💾 Save brand & banners</button>
+      <span class="muted small">সেভ করলে সাথে সাথে প্লেয়ার লবি ও লগইনে প্রযোজ্য হবে।</span>
+    </div>`;
+  $('#app').innerHTML = adminShell('brand', { bn: 'ব্র্যান্ড ও ব্যানার', en: 'Brand & Banners' }, content);
+  bindShell();
+
+  const updateLogoPreview = () => {
+    const img = $('#brandLogoPreview');
+    if (img) { img.onerror = function () { this.onerror = null; this.src = '/img/home/brand-logo.webp'; }; img.src = draft.logo; }
+    const p = $('#brandLogoPath');
+    if (p) p.textContent = draft.logo;
+  };
+
+  const renderBanners = () => {
+    const host = $('#brandBannerList');
+    if (!host) return;
+    host.innerHTML = draft.banners.length ? draft.banners.map((b, i) => `
+      <div class="brand-banner-row" data-bid="${esc(b.id)}">
+        <div class="brand-banner-thumb"><img src="${esc(b.image)}" alt="" loading="lazy" decoding="async" onerror="this.style.opacity=.2;this.alt='image failed'" /></div>
+        <div class="grow col gap-sm" style="min-width:190px">
+          <div class="row wrap" style="gap:8px">
+            <div class="field grow"><label>Title / শিরোনাম</label><input class="input" data-bfield="title" value="${esc(b.title || '')}" placeholder="Banner title" /></div>
+            <div class="field" style="width:132px"><label>Theme</label><select class="select" data-bfield="theme">${THEMES.map((t) => `<option value="${t}" ${b.theme === t ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
+            <label class="switch" style="align-self:flex-end;margin-bottom:8px"><input type="checkbox" data-bfield="enabled" ${b.enabled !== false ? 'checked' : ''} /><span class="track"></span><span>Enabled</span></label>
+          </div>
+          <div class="row wrap" style="gap:8px">
+            <div class="field grow"><label>Link (href)</label><input class="input" data-bfield="href" value="${esc(b.href || '')}" placeholder="#/deposit" /></div>
+            <div class="field grow"><label>CTA text</label><input class="input" data-bfield="cta" value="${esc(b.cta || '')}" placeholder="ডিপোজিট করুন" /></div>
+          </div>
+          <div class="muted small mono" style="word-break:break-all">${esc(b.image)}</div>
+        </div>
+        <div class="brand-banner-actions">
+          <button class="btn btn-sm" type="button" data-bmove="up" title="Move up" ${i === 0 ? 'disabled' : ''}>↑</button>
+          <button class="btn btn-sm" type="button" data-bmove="down" title="Move down" ${i === draft.banners.length - 1 ? 'disabled' : ''}>↓</button>
+          <button class="btn btn-sm btn-danger" type="button" data-bdel title="Delete">🗑️</button>
+        </div>
+      </div>`).join('') : '<div class="empty-state" style="padding:26px 14px"><b>কোনো ব্যানার নেই</b>Add banner দিয়ে নতুন হিরো ব্যানার যোগ করুন।</div>';
+  };
+  renderBanners();
+
+  const onUpload = async (file, apply) => {
+    try {
+      const url = await uploadBrandImage(file);
+      apply(url);
+      toast('ছবি আপলোড হয়েছে — Save চাপলে প্রযোজ্য হবে', 'success');
+    } catch (err) { toast(err.message || 'আপলোড ব্যর্থ', 'error'); }
+  };
+
+  $('#brandLogoBtn')?.addEventListener('click', () => $('#brandLogoInput')?.click());
+  $('#brandLogoInput')?.addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    await onUpload(file, (url) => { draft.logo = url; updateLogoPreview(); });
+  });
+  $('#brandLogoReset')?.addEventListener('click', () => { draft.logo = '/img/home/brand-logo.webp'; updateLogoPreview(); toast('ডিফল্ট লোগো নির্বাচিত — Save চাপুন', 'info'); });
+
+  $('#brandAddBanner')?.addEventListener('click', () => $('#brandBannerInput')?.click());
+  $('#brandBannerInput')?.addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    await onUpload(file, (url) => {
+      draft.banners.push({
+        id: 'banner-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6),
+        image: url, title: 'নতুন ব্যানার', href: '#/lobby', cta: 'এখনই দেখুন', theme: 'gold', enabled: true,
+        order: draft.banners.length,
+      });
+      renderBanners();
+      $('#brandBannerList')?.lastElementChild?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    });
+  });
+
+  const listHost = $('#brandBannerList');
+  listHost?.addEventListener('input', (e) => {
+    const t = e.target;
+    if (!(t instanceof Element) || !t.dataset.bfield) return;
+    const row = t.closest('[data-bid]');
+    const item = row && draft.banners.find((b) => b.id === row.dataset.bid);
+    if (!item) return;
+    const field = t.dataset.bfield;
+    if (field === 'enabled') item.enabled = t.checked;
+    else item[field] = t.value;
+  });
+  listHost?.addEventListener('change', (e) => {
+    const t = e.target;
+    if (!(t instanceof Element) || !t.dataset.bfield) return;
+    const row = t.closest('[data-bid]');
+    const item = row && draft.banners.find((b) => b.id === row.dataset.bid);
+    if (!item) return;
+    if (t.dataset.bfield === 'enabled') item.enabled = t.checked;
+    else if (t.dataset.bfield === 'theme') item.theme = t.value;
+  });
+  listHost?.addEventListener('click', (e) => {
+    const t = e.target instanceof Element ? e.target : null;
+    const row = t?.closest('[data-bid]');
+    if (!row) return;
+    const idx = draft.banners.findIndex((b) => b.id === row.dataset.bid);
+    if (idx === -1) return;
+    const move = t.closest('[data-bmove]')?.dataset.bmove;
+    if (move === 'up' && idx > 0) {
+      [draft.banners[idx - 1], draft.banners[idx]] = [draft.banners[idx], draft.banners[idx - 1]];
+      renderBanners();
+      return;
+    }
+    if (move === 'down' && idx < draft.banners.length - 1) {
+      [draft.banners[idx + 1], draft.banners[idx]] = [draft.banners[idx], draft.banners[idx + 1]];
+      renderBanners();
+      return;
+    }
+    if (t.closest('[data-bdel]')) {
+      if (!confirm('এই ব্যানারটি মুছে ফেলবেন?')) return;
+      draft.banners.splice(idx, 1);
+      renderBanners();
+    }
+  });
+
+  const saveBrand = async () => {
+    try {
+      const res = await api('/admin/brand', {
+        method: 'PUT',
+        body: { logo: draft.logo, banners: draft.banners.map((b, i) => ({ ...b, order: i })) },
+      });
+      draft.logo = res.data.logo;
+      draft.banners = res.data.banners.map((b, i) => ({ ...b, order: i }));
+      updateLogoPreview();
+      renderBanners();
+      await loadMeta();
+      toast('ব্র্যান্ড ও ব্যানার সেভ হয়েছে ✅', 'success');
+    } catch (err) { toast(err.message || 'সেভ ব্যর্থ', 'error'); }
+  };
+  $('#brandSave')?.addEventListener('click', saveBrand);
+  $('#brandSaveTop')?.addEventListener('click', saveBrand);
+}
+
 /* ------------------------------ promotions CRUD ------------------------------ */
 function promoFormHtml(p = {}) {
   const g = p.gradient || ['#8b5cf6', '#4c1d95'];
@@ -1735,7 +1923,7 @@ function parseHash() {
   const raw = (location.hash || '#/dashboard').replace(/^#\/?/, '');
   const seg = raw.split('?')[0].split('/').filter(Boolean);
   const key = seg[0] || 'dashboard';
-  return ['login', 'dashboard', 'ggr', 'deposits', 'withdrawals', 'payments', 'players', 'transactions', 'callbacks', 'approvals', 'games', 'bonuses', 'promotions', 'vip', 'announcements', 'reports', 'audit', 'settings'].includes(key) ? key : 'dashboard';
+  return ['login', 'dashboard', 'ggr', 'deposits', 'withdrawals', 'payments', 'players', 'transactions', 'callbacks', 'approvals', 'games', 'bonuses', 'promotions', 'vip', 'announcements', 'brand', 'reports', 'audit', 'settings'].includes(key) ? key : 'dashboard';
 }
 function navigate(hash) { if (location.hash === hash) render(); else location.hash = hash; }
 function forceLogout() {
@@ -1769,6 +1957,7 @@ async function render() {
     if (section === 'promotions') return await renderPromotions();
     if (section === 'vip') return await renderVip();
     if (section === 'announcements') return await renderAnnouncements();
+    if (section === 'brand') return await renderBrand();
     if (section === 'reports') return await renderReports();
     if (section === 'audit') return await renderAudit();
     if (section === 'settings') return await renderSettings();

@@ -173,12 +173,26 @@ function providerMetaForState(s) {
   });
 }
 
+function publicBrand() {
+  const b = store.getState().brand || store.defaultBrand();
+  const banners = (Array.isArray(b.banners) ? b.banners : [])
+    .filter((x) => x && x.enabled !== false && x.image)
+    .slice()
+    .sort((a, c) => (Number(a.order) || 0) - (Number(c.order) || 0))
+    .map((x) => ({
+      id: x.id, image: x.image, title: x.title || '', href: x.href || '#/lobby',
+      cta: x.cta || '', theme: x.theme || 'gold', order: Number(x.order) || 0,
+    }));
+  return { logo: b.logo || store.DEFAULT_BRAND_LOGO, banners };
+}
+
 function publicMeta() {
   const cfg = agsoft.getConfig();
   const s = store.getState();
   const probe = liveProbeState();
   return {
     appName: 'BigWin1CR',
+    brand: publicBrand(),
     merchantName: cfg.merchantName,
     currency: s.settings.currency || CURRENCY,
     feeRate: s.settings.feeRate,
@@ -697,6 +711,37 @@ app.get('/img/ag/provider/:code', (req, res) => serveCover(req, res, req.params.
 app.get('/img/ag/:code.webp', (req, res) => serveCover(req, res, req.params.code, 'cover'));
 app.get('/img/ag/:code', (req, res) => serveCover(req, res, req.params.code, 'cover'));
 
+/* ------------------------------ brand uploads (data/uploads, persisted volume) ------------------------------ */
+
+function sniffImageMime(buf) {
+  if (!buf || buf.length < 12) return null;
+  if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) return 'image/png';
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return 'image/jpeg';
+  if (buf.slice(0, 4).toString('ascii') === 'RIFF' && buf.slice(8, 12).toString('ascii') === 'WEBP') return 'image/webp';
+  return null;
+}
+
+function serveBrandUpload(req, res, rawName) {
+  const name = String(rawName || '');
+  if (!/^[A-Za-z0-9._-]+$/.test(name) || name.includes('..')) return res.status(404).json({ ok: false, error: 'file_not_found' });
+  const ext = path.extname(name).toLowerCase();
+  if (!['.png', '.jpg', '.jpeg', '.webp'].includes(ext)) return res.status(404).json({ ok: false, error: 'file_not_found' });
+  const dir = path.resolve(store.uploadsDir());
+  const abs = path.resolve(dir, name);
+  if (!abs.startsWith(dir + path.sep)) return res.status(404).json({ ok: false, error: 'file_not_found' });
+  let buf;
+  try { buf = fs.readFileSync(abs); } catch { return res.status(404).json({ ok: false, error: 'file_not_found' }); }
+  const mime = sniffImageMime(buf) || (ext === '.png' ? 'image/png' : ext === '.webp' ? 'image/webp' : 'image/jpeg');
+  res.setHeader('Content-Type', mime);
+  res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+  res.setHeader('Content-Length', String(buf.length));
+  res.status(200);
+  res.end(req.method === 'HEAD' ? undefined : buf);
+}
+
+app.get('/uploads/:file', (req, res) => serveBrandUpload(req, res, req.params.file));
+app.get('/img/brand/:file', (req, res) => serveBrandUpload(req, res, req.params.file));
+
 /* ------------------------------ meta/health ------------------------------ */
 
 app.get('/api/health', (req, res) => {
@@ -714,6 +759,7 @@ app.get('/api/health', (req, res) => {
 });
 
 app.get('/api/meta', (req, res) => res.json({ ok: true, data: publicMeta() }));
+app.get('/api/brand', (req, res) => res.json({ ok: true, data: publicBrand() }));
 
 /* ---------------------- Agsoft single-wallet callbacks ---------------------- */
 // Server-to-server endpoints called by Agsoft (no session auth). Registered before static/SPA fallback.
@@ -1812,6 +1858,113 @@ app.get('/api/admin/reports/export.csv', requireAdmin, (req, res) => {
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
   res.setHeader('Content-Disposition', `attachment; filename="agsoft-demo-bets-${from.toISOString().slice(0, 10)}_${to.toISOString().slice(0, 10)}.csv"`);
   res.send(lines.join('\n'));
+});
+
+/* --------------------------- brand & banners admin --------------------------- */
+
+const MAX_BRAND_UPLOAD_BYTES = 5 * 1024 * 1024;
+const BRAND_MIME_EXT = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' };
+
+function safeBrandAssetUrl(value) {
+  const s = String(value ?? '').trim();
+  if (!s || s.length > 500) return null;
+  if (!s.startsWith('/uploads/') && !s.startsWith('/img/')) return null;
+  if (s.includes('..') || s.includes('\\') || /[\s"'<>]/.test(s)) return null;
+  return s;
+}
+
+function adminBrandPayload() {
+  const b = store.getState().brand || store.defaultBrand();
+  return {
+    logo: b.logo || store.DEFAULT_BRAND_LOGO,
+    banners: (Array.isArray(b.banners) ? b.banners : []).slice()
+      .sort((a, c) => (Number(a.order) || 0) - (Number(c.order) || 0))
+      .map((x, i) => ({ ...x, order: Number.isFinite(Number(x.order)) ? Number(x.order) : i })),
+  };
+}
+
+app.get('/api/admin/brand', requireAdmin, (req, res) => {
+  res.json({ ok: true, data: adminBrandPayload() });
+});
+
+app.post('/api/admin/brand/upload', requireAdmin, (req, res) => {
+  let buf = null;
+  const body = req.body;
+  if (Buffer.isBuffer(body)) {
+    buf = body;
+  } else if (body && typeof body === 'object') {
+    const raw = String(body.dataUrl || body.data || body.image || body.base64 || '');
+    if (raw.startsWith('data:')) {
+      const m = /^data:image\/(png|jpe?g|webp);base64,([\s\S]+)$/i.exec(raw);
+      if (!m) return res.status(400).json({ ok: false, error: 'unsupported_image_type', message: 'Only PNG, JPEG or WebP images are allowed' });
+      buf = Buffer.from(m[2].replace(/\s+/g, ''), 'base64');
+    } else if (raw) {
+      buf = Buffer.from(raw.replace(/^data:image\/[a-z0-9.+-]+;base64,/i, '').replace(/\s+/g, ''), 'base64');
+    }
+  }
+  if (!buf || !buf.length) return res.status(400).json({ ok: false, error: 'image_required', message: 'Image file is required' });
+  if (buf.length > MAX_BRAND_UPLOAD_BYTES) return res.status(413).json({ ok: false, error: 'payload_too_large', message: 'Image must be 5 MB or smaller' });
+  const mime = sniffImageMime(buf);
+  if (!mime) return res.status(400).json({ ok: false, error: 'unsupported_image_type', message: 'Only PNG, JPEG or WebP images are allowed' });
+  const ext = BRAND_MIME_EXT[mime];
+  const filename = `brand-${Date.now().toString(36)}-${crypto.randomBytes(4).toString('hex')}.${ext}`;
+  try {
+    const dir = store.ensureUploadsDir();
+    fs.writeFileSync(path.join(dir, filename), buf);
+  } catch (err) {
+    console.error('[brand] upload save failed:', err.message);
+    return res.status(500).json({ ok: false, error: 'upload_failed', message: 'Could not save uploaded image' });
+  }
+  const url = '/uploads/' + filename;
+  store.addAudit(req.adminRole === 'operator' ? 'operator' : 'admin', 'brand_upload', `${filename} (${mime}, ${buf.length}b)`);
+  store.save();
+  res.json({ ok: true, data: { url, filename, mime, size: buf.length } });
+});
+
+app.put('/api/admin/brand', requireAdmin, (req, res) => {
+  const s = store.getState();
+  const current = s.brand || store.defaultBrand();
+  const body = req.body && typeof req.body === 'object' && !Buffer.isBuffer(req.body) ? req.body : {};
+  let logo = current.logo || store.DEFAULT_BRAND_LOGO;
+  if (body.logo !== undefined) {
+    if (body.logo === '' || body.logo === null) logo = store.DEFAULT_BRAND_LOGO;
+    else {
+      const safe = safeBrandAssetUrl(body.logo);
+      if (!safe) return res.status(400).json({ ok: false, error: 'invalid_logo', message: 'Logo must be an uploaded image or a bundled /img asset' });
+      logo = safe;
+    }
+  }
+  let banners = Array.isArray(current.banners) ? current.banners : [];
+  if (body.banners !== undefined) {
+    if (!Array.isArray(body.banners)) return res.status(400).json({ ok: false, error: 'invalid_banners', message: 'banners must be an array' });
+    if (body.banners.length > 20) return res.status(400).json({ ok: false, error: 'too_many_banners', message: 'At most 20 banners are allowed' });
+    const seen = new Set();
+    banners = [];
+    for (let i = 0; i < body.banners.length; i++) {
+      const b = body.banners[i];
+      if (!b || typeof b !== 'object') return res.status(400).json({ ok: false, error: 'invalid_banner', message: `Banner #${i + 1} is invalid` });
+      const image = safeBrandAssetUrl(b.image);
+      if (!image) return res.status(400).json({ ok: false, error: 'invalid_banner_image', message: `Banner #${i + 1}: image must be an uploaded image or a bundled /img asset` });
+      let id = String(b.id || '').trim().slice(0, 48);
+      if (!/^[A-Za-z0-9_-]+$/.test(id) || seen.has(id)) id = 'banner-' + crypto.randomBytes(4).toString('hex');
+      seen.add(id);
+      const theme = store.BRAND_THEMES.includes(b.theme) ? b.theme : 'gold';
+      banners.push({
+        id,
+        image,
+        title: String(b.title ?? '').trim().slice(0, 120),
+        href: String(b.href ?? '#/lobby').trim().slice(0, 500) || '#/lobby',
+        cta: String(b.cta ?? '').trim().slice(0, 80),
+        theme,
+        enabled: b.enabled !== false,
+        order: i,
+      });
+    }
+  }
+  s.brand = { logo, banners };
+  store.addAudit(req.adminRole === 'operator' ? 'operator' : 'admin', 'brand_update', `${banners.length} banner(s), logo=${logo}`);
+  store.save();
+  res.json({ ok: true, data: adminBrandPayload() });
 });
 
 app.get('/api/admin/settings', requireAdmin, (req, res) => {

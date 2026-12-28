@@ -1150,3 +1150,34 @@ table.table { width: 100%; border-collapse: collapse; font-size: 13px; min-width
   .brand-logo-img { height: 46px; max-width: 150px; }
   .brand-merchant { display: none; }
 }
+
+/* ------------------------------ admin brand & banners ------------------------------ */
+.brand-admin-grid { display: grid; grid-template-columns: minmax(240px, 320px) minmax(0, 1fr); gap: 14px; align-items: start; }
+.brand-logo-preview {
+  min-height: 132px; border-radius: 16px; margin-bottom: 12px; padding: 16px;
+  display: flex; align-items: center; justify-content: center;
+  background: radial-gradient(circle at 50% 35%, #1c2440, #090d1b 78%);
+  border: 1px solid var(--line-strong); overflow: hidden;
+}
+.brand-logo-preview img { max-width: 100%; max-height: 112px; width: auto; height: auto; object-fit: contain; display: block; }
+.brand-banner-row {
+  display: flex; gap: 12px; align-items: flex-start; flex-wrap: wrap;
+  padding: 12px; border-radius: 14px; border: 1px solid var(--line-strong);
+  background: rgba(255, 255, 255, 0.025);
+}
+.brand-banner-thumb {
+  flex: 0 0 auto; width: 148px; aspect-ratio: 16 / 9; border-radius: 10px; overflow: hidden;
+  background: #0a0e1d; border: 1px solid var(--line-strong);
+  display: flex; align-items: center; justify-content: center;
+}
+.brand-banner-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.brand-banner-actions { display: flex; flex-direction: column; gap: 6px; flex: 0 0 auto; }
+.brand-banner-actions .btn { min-width: 38px; padding: 0 10px; }
+@media (max-width: 860px) {
+  .brand-admin-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 560px) {
+  .brand-banner-row { padding: 10px; }
+  .brand-banner-thumb { width: 100%; max-width: 240px; }
+  .brand-banner-actions { flex-direction: row; flex-wrap: wrap; }
+}

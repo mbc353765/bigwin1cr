@@ -44,9 +44,53 @@ function writeStore(obj) {
   }
 }
 
+export const BRAND_THEMES = ['gold', 'violet', 'pink', 'orange', 'green', 'emerald'];
+export const DEFAULT_BRAND_LOGO = '/img/home/brand-logo.webp';
+export function defaultBrand() {
+  return {
+    logo: DEFAULT_BRAND_LOGO,
+    banners: [
+      {
+        id: 'banner-newyear-2027', image: '/img/home/hero-newyear-2027.webp', title: 'নতুন বছরে ২০২৭',
+        href: '#/deposit', cta: 'ডিপোজিট করুন', theme: 'gold', enabled: true, order: 0,
+      },
+      {
+        id: 'banner-brand-logo', image: '/img/home/hero-brand-logo.webp', title: 'BigWin1CR',
+        href: '#/promotions', cta: 'প্রোমোশন দেখুন', theme: 'violet', enabled: true, order: 1,
+      },
+    ],
+  };
+}
+function normalizeBrand(raw) {
+  const def = defaultBrand();
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return def;
+  const out = { logo: typeof raw.logo === 'string' && raw.logo.trim() ? raw.logo.trim() : def.logo, banners: [] };
+  if (!Array.isArray(raw.banners)) { out.banners = def.banners; return out; }
+  const seen = new Set();
+  raw.banners.forEach((b, i) => {
+    if (!b || typeof b !== 'object' || typeof b.image !== 'string' || !b.image.trim()) return;
+    let id = String(b.id || '').trim().slice(0, 48);
+    if (!/^[A-Za-z0-9_-]+$/.test(id) || seen.has(id)) id = 'banner-' + crypto.randomBytes(4).toString('hex');
+    seen.add(id);
+    out.banners.push({
+      id,
+      image: b.image.trim().slice(0, 500),
+      title: String(b.title ?? '').trim().slice(0, 120),
+      href: String(b.href ?? '#/lobby').trim().slice(0, 500) || '#/lobby',
+      cta: String(b.cta ?? '').trim().slice(0, 80),
+      theme: BRAND_THEMES.includes(b.theme) ? b.theme : 'gold',
+      enabled: b.enabled !== false,
+      order: Number.isFinite(Number(b.order)) ? Number(b.order) : i,
+    });
+  });
+  return out;
+}
+
 function normalize(s) {
   s.meta ||= { version: 1, seededAt: new Date().toISOString(), demo: true };
   s.settings ||= {};
+  if (!s.brand || typeof s.brand !== 'object' || Array.isArray(s.brand)) { s.brand = defaultBrand(); s.meta.migrated = true; }
+  else s.brand = normalizeBrand(s.brand);
   s.settings.node ||= envBool('AGSOFT_NODE_FROM_ENV', false) ? 'asia' : agsoft.getConfig().node;
   if (!agsoft.NODES[s.settings.node]) s.settings.node = 'asia';
   if (s.settings.feeRate === undefined) s.settings.feeRate = envNum('AGSOFT_FEE_RATE', 6);
@@ -302,4 +346,14 @@ function pruneSessions() {
 
 export function storeFilePath() {
   return storeFile();
+}
+
+export function uploadsDir() {
+  return path.join(dataDir(), 'uploads');
+}
+
+export function ensureUploadsDir() {
+  const dir = uploadsDir();
+  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+  return dir;
 }

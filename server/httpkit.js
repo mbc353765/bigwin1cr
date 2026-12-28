@@ -127,8 +127,11 @@ async function readBody(req, limit = 256 * 1024) {
     chunks.push(chunk);
   }
   if (!chunks.length) return undefined;
-  const raw = Buffer.concat(chunks).toString('utf8');
-  const ct = String(req.headers['content-type'] || '');
+  const buf = Buffer.concat(chunks);
+  const ct = String(req.headers['content-type'] || '').toLowerCase();
+  // Raw image uploads (e.g. POST /api/admin/brand/upload with Content-Type: image/png) stay binary.
+  if (ct.startsWith('image/') || ct === 'application/octet-stream') return buf;
+  const raw = buf.toString('utf8');
   if (ct.includes('application/json') || raw.trim().startsWith('{') || raw.trim().startsWith('[')) {
     try { return JSON.parse(raw); } catch { const e = new Error('bad_json'); e.statusCode = 400; throw e; }
   }
@@ -208,7 +211,9 @@ export function createApp({ publicDir }) {
       });
     }
     try {
-      req.body = await readBody(req);
+      // Brand image uploads accept base64 JSON (~6.7 MB for a 5 MB image) or raw image bytes.
+      const bodyLimit = req.path === '/api/admin/brand/upload' ? 10 * 1024 * 1024 : 256 * 1024;
+      req.body = await readBody(req, bodyLimit);
     } catch (e) {
       return res.status(e.statusCode || 400).json({ ok: false, error: e.message === 'bad_json' ? 'bad_json' : e.message });
     }

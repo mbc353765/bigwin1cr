@@ -221,6 +221,7 @@ export function bwShell(ctx, active, content) {
   const activeKey = ['lobby', 'wallet', 'history', 'game', 'bonuses'].includes(active) ? 'menu' : active;
   const lang = getLang();
   const hidden = isHidden();
+  const brandLogo = state.meta?.brand?.logo || '/img/home/brand-logo.webp';
   const navItems = [
     { key: 'menu', icon: 'menu', label: 'Menu', attrs: 'data-bw-open="menu"' },
     { key: 'promotions', icon: 'gift', label: 'Promotion', attrs: 'href="#/promotions"' },
@@ -234,7 +235,7 @@ export function bwShell(ctx, active, content) {
   <div class="player-shell bw-shell${active === 'profile' ? ' bw-profile-route' : ''}">
     <header class="bw-topbar">
       <a class="bw-brand bw-brand-logo" href="#/lobby" aria-label="BigWin1CR Lobby">
-        <img class="bw-brand-img" src="/img/home/brand-logo.webp" alt="BigWin1CR" width="360" height="209" decoding="async" />
+        <img class="bw-brand-img" src="${esc(brandLogo)}" alt="BigWin1CR" width="360" height="209" decoding="async" onerror="this.onerror=null;this.src='/img/home/brand-logo.webp'" />
       </a>
       <nav class="bw-topnav" aria-label="Primary">
         ${TOP_NAV.map((n) => `<a href="${n.hash}" class="${active === n.key ? 'active' : ''}">${n.label}</a>`).join('')}
@@ -367,7 +368,7 @@ const FALLBACK_CATS = [
 ];
 
 /* Build the hero slides from the live catalog so every slide uses the real Agsoft cover. */
-function buildHeroSlides(allGames) {
+function buildHeroSlides(allGames, brand) {
   const findGame = (names, codes = []) => {
     for (const code of codes) {
       const hit = allGames.find((g) => String(g.code || '').toLowerCase() === code.toLowerCase());
@@ -427,7 +428,7 @@ function buildHeroSlides(allGames) {
       providerHref: `#/provider/${providerSlug(g?.provider || d.fallback.provider)}`,
     });
   }
-  const brandSlides = [
+  const defaultBrandSlides = [
     {
       brand: true, theme: 'gold', title: 'নতুন বছরে ২০২৭', banner: '/img/home/hero-newyear-2027.webp',
       href: '#/deposit', cta: 'ডিপোজিট করুন', aria: 'BigWin1CR — নতুন বছরে ২০২৭, এখনই ডিপোজিট করুন',
@@ -437,6 +438,26 @@ function buildHeroSlides(allGames) {
       href: '#/promotions', cta: 'প্রোমোশন দেখুন', aria: 'BigWin1CR — প্রোমোশন ও অফার দেখুন',
     },
   ];
+  let brandSlides = defaultBrandSlides;
+  if (brand && Array.isArray(brand.banners)) {
+    brandSlides = brand.banners
+      .filter((b) => b && b.enabled !== false && b.image)
+      .slice()
+      .sort((a, b) => (Number(a.order) || 0) - (Number(b.order) || 0))
+      .map((b) => {
+        const title = String(b.title || '').trim();
+        const cta = String(b.cta || '').trim() || 'এখনই দেখুন';
+        return {
+          brand: true,
+          theme: ['gold', 'violet', 'pink', 'orange', 'green', 'emerald'].includes(b.theme) ? b.theme : 'gold',
+          title: title || 'BigWin1CR',
+          banner: b.image,
+          href: String(b.href || '').trim() || '#/lobby',
+          cta,
+          aria: title ? `${title} — ${cta}` : `BigWin1CR — ${cta}`,
+        };
+      });
+  }
   return [...brandSlides, ...slides];
 }
 
@@ -525,7 +546,7 @@ export async function renderHomeLobby(ctx, opts = {}) {
   </div>`;
 
   /* hero carousel — real Agsoft covers with premium gradient frames */
-  const heroSlides = buildHeroSlides(allGames);
+  const heroSlides = buildHeroSlides(allGames, meta.brand);
   const providerTotal = (meta.providers || ctx.PROVIDER_FALLBACK || []).length;
   const heroHtml = `<section class="bw-hero" id="bwHero" aria-label="Featured games carousel">
     <span class="bw-hero-tag"><i></i> LIVE LOBBY <em>UHD</em></span>
@@ -533,8 +554,8 @@ export async function renderHomeLobby(ctx, opts = {}) {
       ${heroSlides.map((s, i) => {
         if (s.brand) {
           return `<div class="bw-hero-slide bw-hero-slide-brand theme-${s.theme} ${i === 0 ? 'active' : ''}" data-slide="${i}">
-          <img class="bw-hero-bg-blur" src="${esc(s.banner)}" alt="" aria-hidden="true" decoding="async" />
-          <img class="bw-hero-bg bw-hero-bg-contain" src="${esc(s.banner)}" alt="${esc(s.aria)}" ${i === 0 ? 'fetchpriority="high"' : 'loading="lazy"'} decoding="async" />
+          <img class="bw-hero-bg-blur" src="${esc(s.banner)}" alt="" aria-hidden="true" decoding="async" onerror="this.onerror=null;this.src='/img/home/hero-newyear-2027.webp'" />
+          <img class="bw-hero-bg bw-hero-bg-contain" src="${esc(s.banner)}" alt="${esc(s.aria)}" ${i === 0 ? 'fetchpriority="high"' : 'loading="lazy"'} decoding="async" onerror="this.onerror=null;this.src='/img/home/hero-newyear-2027.webp'" />
           <a class="bw-hero-brand-link" href="${esc(s.href)}" aria-label="${esc(s.aria)}">
             <span class="bw-hero-brand-cta">${bwIcon('gift')} ${esc(s.cta)} ${bwIcon('chevron')}</span>
           </a>

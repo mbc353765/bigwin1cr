@@ -1,7 +1,7 @@
 /* BigWin1CR — player-facing SPA (vanilla JS, hash router) */
 import { renderPayPage } from './pay.js?v=5';
 import { renderBonuses } from './bonuses.js?v=5';
-import { bwShell, bwCard, bindCards, renderHomeLobby, initHome, paintBalance, recordRecent, providerLogoCode, providerBrand, bwIcon } from './home.js?v=6';
+import { bwShell, bwCard, bindCards, renderHomeLobby, initHome, paintBalance, recordRecent, providerLogoCode, providerBrand, bwIcon } from './home.js?v=7';
 import { renderVipPage, initVipBadge, refreshVipBadge } from './vip.js?v=5';
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -194,6 +194,7 @@ function mapAuthError(err, kind = 'login') {
 
 function renderLogin() {
   const meta = state.meta || {};
+  const brandLogo = meta.brand?.logo || '/img/home/brand-logo.webp';
   const live = meta.live || {};
   const liveText = live.reachable === null || live.reachable === undefined
     ? 'Agsoft API: এখনো প্রোব করা হয়নি'
@@ -217,7 +218,7 @@ function renderLogin() {
     <section class="login-panel">
       <div class="login-card login-card-player">
         <div class="login-brand">
-          <div class="brand brand-logo"><img class="brand-logo-img" src="/img/home/brand-logo.webp" alt="BigWin1CR" width="360" height="209" decoding="async" /><small class="brand-merchant">${esc(meta.merchantName || 'Merchant')}</small></div>
+          <div class="brand brand-logo"><img class="brand-logo-img" src="${esc(brandLogo)}" alt="BigWin1CR" width="360" height="209" decoding="async" onerror="this.onerror=null;this.src='/img/home/brand-logo.webp'" /><small class="brand-merchant">${esc(meta.merchantName || 'Merchant')}</small></div>
           <span class="login-secure">🔒 নিরাপদ লগইন</span>
         </div>
         <h1>স্বাগতম 👋</h1>

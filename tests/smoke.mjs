@@ -514,6 +514,64 @@ try {
   r = await call('/api/admin/announcements/' + annId, { method: 'DELETE', token: aToken2 });
   check('DELETE announcement', r.status === 200);
 
+  console.log('\n[15b] Brand & banners (logo + hero banner manager)');
+  {
+    const pngB64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+    const brandBefore = (await call('/api/admin/brand', { token: aToken2 })).json?.data;
+    const uploadedUrls = [];
+    try {
+      r = await call('/api/brand');
+      check('GET /api/brand public returns default logo + ordered banners', r.status === 200 && r.json?.data?.logo === '/img/home/brand-logo.webp' && Array.isArray(r.json.data.banners) && r.json.data.banners.length === 2 && r.json.data.banners[0].image === '/img/home/hero-newyear-2027.webp' && r.json.data.banners.every((b) => b.enabled === undefined || b.enabled !== false), `banners=${r.json?.data?.banners?.length}`);
+      r = await call('/api/admin/brand');
+      check('GET /api/admin/brand without token → 401', r.status === 401, `HTTP ${r.status}`);
+      r = await call('/api/admin/brand', { token: pToken });
+      check('GET /api/admin/brand with player token → 403', r.status === 403, `HTTP ${r.status}`);
+      r = await call('/api/admin/brand/upload', { method: 'POST', body: { dataUrl: 'data:image/png;base64,' + pngB64 } });
+      check('POST /api/admin/brand/upload without token → 401', r.status === 401, `HTTP ${r.status}`);
+
+      r = await call('/api/admin/brand/upload', { method: 'POST', token: aToken2, body: { dataUrl: 'data:image/png;base64,' + pngB64 } });
+      const upUrl = r.json?.data?.url;
+      if (upUrl) uploadedUrls.push(upUrl);
+      check('POST brand upload base64 PNG saves to /uploads/', r.status === 200 && String(upUrl).startsWith('/uploads/') && String(upUrl).endsWith('.png') && r.json.data.mime === 'image/png', `${upUrl} ${r.json?.data?.size}b`);
+      let imgRes = await fetch(BASE + upUrl);
+      let imgBuf = Buffer.from(await imgRes.arrayBuffer());
+      check('GET uploaded image serves correct PNG mime', imgRes.status === 200 && (imgRes.headers.get('content-type') || '').includes('image/png') && imgBuf.length === Buffer.from(pngB64, 'base64').length, `HTTP ${imgRes.status} ${imgBuf.length}b`);
+
+      // Raw image upload path (Content-Type: image/png)
+      const rawRes = await fetch(BASE + '/api/admin/brand/upload', {
+        method: 'POST', headers: { Authorization: 'Bearer ' + aToken2, 'Content-Type': 'image/png' }, body: Buffer.from(pngB64, 'base64'),
+      });
+      const rawJson = await rawRes.json();
+      if (rawJson?.data?.url) uploadedUrls.push(rawJson.data.url);
+      check('POST brand upload raw image bytes works', rawRes.status === 200 && String(rawJson?.data?.url).startsWith('/uploads/') && rawJson.data.mime === 'image/png', `${rawJson?.data?.url}`);
+
+      r = await call('/api/admin/brand/upload', { method: 'POST', token: aToken2, body: { dataUrl: 'data:text/plain;base64,aGVsbG8=' } });
+      check('brand upload rejects non-image payload → 400', r.status === 400 && r.json?.ok === false, `HTTP ${r.status} ${r.json?.error}`);
+
+      r = await call('/api/admin/brand', { method: 'PUT', token: aToken2, body: { logo: upUrl, banners: [
+        { id: 'smoke-banner-1', image: upUrl, title: 'Smoke Banner', href: '#/deposit', cta: 'Smoke CTA', theme: 'pink', enabled: true, order: 0 },
+        { id: 'smoke-banner-2', image: brandBefore?.banners?.[0]?.image || '/img/home/hero-newyear-2027.webp', title: 'Hidden Banner', href: '#/promotions', cta: 'Hidden', theme: 'violet', enabled: false, order: 1 },
+      ] } });
+      check('PUT /api/admin/brand saves logo + banner fields/order/toggle', r.status === 200 && r.json?.data?.logo === upUrl && r.json.data.banners.length === 2 && r.json.data.banners[0].title === 'Smoke Banner' && r.json.data.banners[0].theme === 'pink' && r.json.data.banners[1].enabled === false, `logo=${r.json?.data?.logo}`);
+
+      r = await call('/api/brand');
+      check('GET /api/brand exposes only enabled banners in saved order with new logo', r.status === 200 && r.json.data.logo === upUrl && r.json.data.banners.length === 1 && r.json.data.banners[0].id === 'smoke-banner-1' && r.json.data.banners[0].image === upUrl && r.json.data.banners[0].cta === 'Smoke CTA', `banners=${r.json?.data?.banners?.length}`);
+      r = await call('/api/meta');
+      check('/api/meta includes brand config for player SPA', r.status === 200 && r.json.data.brand?.logo === upUrl && r.json.data.brand.banners.length === 1 && r.json.data.brand.banners[0].href === '#/deposit');
+
+      r = await call('/api/admin/brand', { method: 'PUT', token: aToken2, body: { banners: [{ image: 'javascript:alert(1)' }] } });
+      check('PUT /api/admin/brand rejects unsafe banner image URL → 400', r.status === 400 && r.json?.error === 'invalid_banner_image', `HTTP ${r.status}`);
+    } finally {
+      if (brandBefore) await call('/api/admin/brand', { method: 'PUT', token: aToken2, body: brandBefore });
+      const upDir = path.join(process.env.AGSOFT_DATA_DIR ? path.resolve(process.env.AGSOFT_DATA_DIR) : path.join(ROOT, 'data'), 'uploads');
+      for (const u of uploadedUrls) {
+        try { fs.rmSync(path.join(upDir, path.basename(u)), { force: true }); } catch { /* ignore */ }
+      }
+    }
+    r = await call('/api/brand');
+    check('brand restored after tests', r.status === 200 && r.json.data.logo === '/img/home/brand-logo.webp' && r.json.data.banners.length === 2, `banners=${r.json?.data?.banners?.length}`);
+  }
+
   r = await call('/api/admin/promotions', { method: 'POST', token: aToken2, body: { title: 'Smoke Promo', bonus: 250, wagering: 4, icon: '🧪', active: true } });
   const smokePromoId = r.json?.data?.id;
   check('POST promotion', r.status === 200 && Boolean(smokePromoId) && r.json.data.active === true);
