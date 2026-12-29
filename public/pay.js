@@ -76,7 +76,8 @@ function recordCard(t, esc, fmtMoney, fmtDate) {
 
 export async function renderPayPage(name, ctx) {
   const { shell, state, api, toast, modal, esc, fmtMoney, fmtNum, fmtDate, navigate, updateBalanceChip } = ctx;
-  const view = (html) => { document.querySelector('#app').innerHTML = shell('wallet', html); };
+  const activeNav = ['deposit', 'withdraw', 'records'].includes(name) ? 'deposit' : 'wallet';
+  const view = (html) => { document.querySelector('#app').innerHTML = shell(activeNav, html); };
 
   if (name === 'deposit') {
     view(`<div class="loading-screen"><span class="spinner"></span><span>ডিপোজিট লোড হচ্ছে…</span></div>`);

@@ -258,9 +258,10 @@ export function bwShell(ctx, active, content) {
 
     ${isLobby ? `
     <div class="bw-float" aria-label="Support">
-      <button class="bw-float-btn bw-float-247" type="button" data-bw-open="support" aria-label="24/7 Support"><span><b>24/7</b><small>LIVE</small></span></button>
-      <button class="bw-float-btn bw-float-tg" type="button" data-bw-open="support" aria-label="Telegram support"><span class="bw-float-ico">${bwIcon('send')}</span></button>
-      <button class="bw-float-btn bw-float-help" type="button" data-bw-open="support" aria-label="Help"><span class="bw-float-ico">${bwIcon('headset')}</span></button>
+      <button class="bw-float-btn bw-float-247" type="button" data-bw-open="support" aria-label="24/7 Support" title="Support 24/7">
+        <span class="bw-float-ico">${bwIcon('headset')}</span>
+        <span class="bw-float-live">24/7</span>
+      </button>
     </div>` : ''}
 
     <nav class="bw-botnav" aria-label="Bottom navigation">

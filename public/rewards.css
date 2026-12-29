@@ -1492,3 +1492,11 @@
   .rw-page .rw-tab { padding: 0 8px; font-size: 10.5px; min-height: 40px; }
   .rw-page .rw-tab-badge { min-width: 15px; height: 15px; font-size: 9px; padding: 0 3px; }
 }
+
+/* Final polish: let reward/VIP tabs wrap instead of clipping mid-label on
+   narrow phones. Every tab stays visible and tappable at 320–390px. */
+.rw-tabs { flex-wrap: wrap; overflow-x: visible; row-gap: 6px; }
+@media (max-width: 420px) {
+  .rw-page .rw-tabs { gap: 5px; }
+  .rw-page .rw-tab { min-height: 38px; padding: 0 10px; font-size: 11px; }
+}

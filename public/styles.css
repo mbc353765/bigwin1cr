@@ -1181,3 +1181,12 @@ table.table { width: 100%; border-collapse: collapse; font-size: 13px; min-width
   .brand-banner-thumb { width: 100%; max-width: 240px; }
   .brand-banner-actions { flex-direction: row; flex-wrap: wrap; }
 }
+
+/* Final polish: admin Brand & Banners on mobile — fields stack full width
+   so titles/links are never truncated, and header action buttons stay on one line. */
+.admin-content .panel-head > .btn { flex: 0 0 auto; white-space: nowrap; }
+@media (max-width: 560px) {
+  .brand-banner-row .grow.col { flex: 1 1 100%; width: 100%; min-width: 0 !important; }
+  .brand-banner-row .row > .field { flex: 1 1 100%; width: 100% !important; min-width: 0; }
+  .brand-banner-row .row > .switch { align-self: flex-start; margin-bottom: 0; }
+}

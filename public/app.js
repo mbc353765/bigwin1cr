@@ -1,7 +1,7 @@
 /* BigWin1CR — player-facing SPA (vanilla JS, hash router) */
-import { renderPayPage } from './pay.js?v=5';
+import { renderPayPage } from './pay.js?v=6';
 import { renderBonuses } from './bonuses.js?v=5';
-import { bwShell, bwCard, bindCards, renderHomeLobby, initHome, paintBalance, recordRecent, providerLogoCode, providerBrand, bwIcon } from './home.js?v=11';
+import { bwShell, bwCard, bindCards, renderHomeLobby, initHome, paintBalance, recordRecent, providerLogoCode, providerBrand, bwIcon } from './home.js?v=12';
 import { renderVipPage, initVipBadge, refreshVipBadge } from './vip.js?v=5';
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
