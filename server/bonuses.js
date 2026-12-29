@@ -125,7 +125,7 @@ function seedDemoBonuses(s) {
     s.transactions.unshift({
       id: 'TX' + crypto.randomBytes(4).toString('hex').toUpperCase(),
       playerId: p.id, type: 'bonus', amount: grant.amount, status: 'completed',
-      method: opts.method || 'Bonus', ref: grant.ref, note: grant.note || 'Demo bonus',
+      method: opts.method || 'Bonus', ref: grant.ref, note: grant.note || 'Bonus reward',
       createdAt: at, processedAt: at, processedBy: 'system', demo: true, bonusGrantId: grant.id, program: grant.program,
     });
     p.balance = round2((Number(p.balance) || 0) + grant.amount);
@@ -135,7 +135,7 @@ function seedDemoBonuses(s) {
   // Active reload grant from yesterday (turnover progress comes from the seeded bets of the last day).
   mk(p1, {
     program: 'deposit', amount: 450, turnoverX: 12, validDays: 7, atMs: now - 1 * DAY_MS,
-    note: 'Demo deposit bonus 30% (reload)', method: 'Deposit Bonus',
+    note: 'Deposit Bonus 30% (reload)', method: 'Deposit Bonus',
   });
   // Sign-in claimed yesterday (day 1 = 10) so today's calendar shows day 2 = 20 as claimable.
   const yAt = now - 1 * DAY_MS;

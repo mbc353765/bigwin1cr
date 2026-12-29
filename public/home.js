@@ -60,8 +60,13 @@ function artFor(g) {
   const slug = artSlug(g);
   if (slug) return { webp: `/img/home/${slug}.webp`, png: `/img/home/${slug}.png` };
   if (g?.image) return { webp: g.image, png: g.image };
-  // No artwork at all: use the branded gradient poster tile (provider logo + game name)
-  // instead of a shared low-quality category stock image.
+  // Missing cover: use vivid category artwork so the lobby never falls back to a
+  // flat, demo-looking gradient tile.
+  const catArt = {
+    slots: '/img/cat-slots.jpg', fish: '/img/cat-fish.jpg', live: '/img/cat-live.jpg',
+    table: '/img/cat-table.jpg', crash: '/img/cat-crash.jpg', arcade: '/img/cat-arcade.jpg',
+  }[g?.category];
+  if (catArt) return { webp: catArt, png: catArt };
   return { webp: null, png: null };
 }
 const providerClass = (name) => 'pb-' + String(name || '').toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -290,7 +295,7 @@ export function bwCard(ctx, g) {
   const badgeRaw = String(g.badge || '').toUpperCase();
   const badge = ['HOT', 'NEW', 'TOP'].includes(badgeRaw) ? badgeRaw : (g.popular ? 'HOT' : '');
   const badgeIco = badge === 'HOT' ? '🔥' : badge === 'NEW' ? '✨' : badge === 'TOP' ? '👑' : '';
-  return `<article class="bw-card ${fav ? 'is-fav' : ''} ${hasArt ? 'has-art' : 'no-art'}" data-game="${esc(g.id)}" tabindex="0" role="button" aria-label="Play ${esc(g.name)}">
+  return `<article class="bw-card ${fav ? 'is-fav' : ''} ${hasArt ? 'has-art' : 'no-art'}" style="--pb1:${ps.c1};--pb2:${ps.c2}" data-game="${esc(g.id)}" tabindex="0" role="button" aria-label="Play ${esc(g.name)}">
     <div class="bw-card-artwrap">
       <div class="bw-card-skeleton" aria-hidden="true"></div>
       <div class="bw-card-fallback" style="--g1:${ps.c1};--g2:${ps.c2}" aria-hidden="true">
@@ -730,11 +735,14 @@ export async function renderHomeLobby(ctx, opts = {}) {
       </div>`;
 
   const welcomeHtml = `<div class="bw-welcome">
-    <span class="bw-welcome-ava" style="background:${ctx.avatarBg(u.avatarHue ?? 220)}">${esc(ctx.initials(u.name || u.username || 'P'))}</span>
+    <span class="bw-welcome-glow" aria-hidden="true"></span>
+    <span class="bw-welcome-ava" style="background:${ctx.avatarBg(u.avatarHue ?? 220)}">${esc(ctx.initials(u.name || u.username || 'P'))}<i class="bw-welcome-online" aria-hidden="true"></i></span>
     <div class="bw-welcome-txt">
-      <b>স্বাগতম, ${esc(u.name || u.username || 'Player')}</b>
-      <small>@${esc(u.username || 'player')} · ${esc(u.tier || 'Bronze')} tier · ব্যালেন্স ${esc(ctx.fmtMoney(u.balance))}</small>
+      <span class="bw-welcome-kicker">WELCOME BACK <em>•</em> BIGWIN1CR</span>
+      <b>স্বাগতম, ${esc(u.name || u.username || 'Player')} <span class="bw-welcome-check" aria-hidden="true">✓</span></b>
+      <span class="bw-welcome-meta"><span>@${esc(u.username || 'player')}</span><i></i><span class="bw-welcome-tier">👑 ${esc(u.tier || 'Bronze')} tier</span></span>
     </div>
+    <span class="bw-welcome-bal"><small>ব্যালেন্স</small><b>${esc(ctx.fmtMoney(u.balance))}</b></span>
   </div>`;
 
   const viewHtml = `

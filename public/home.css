@@ -3799,3 +3799,246 @@
   .bw-shell:not(.bw-profile-route) .bw-transfer-btn { width: 32px; }
   .bw-shell:not(.bw-profile-route) .bw-flag { width: 30px; }
 }
+
+/* ============================================================
+   PREMIUM LOBBY POLISH — welcome ribbon, vivid game rails,
+   real cover art, softer marquee clipping and lighter float dock.
+   ============================================================ */
+
+/* ---------- welcome ribbon: premium member card ---------- */
+.bw-shell:not(.bw-profile-route) .bw-welcome {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 11px;
+  margin: 2px 0 9px;
+  padding: 12px 13px;
+  min-height: 74px;
+  border-radius: 18px;
+  overflow: hidden;
+  background:
+    radial-gradient(120% 160% at 0% 0%, rgba(255, 201, 74, 0.2), transparent 55%),
+    radial-gradient(100% 140% at 100% 100%, rgba(123, 63, 242, 0.28), transparent 62%),
+    linear-gradient(120deg, #171126 0%, #0d0e18 58%, #161022 100%);
+  border: 1px solid rgba(255, 214, 120, 0.38);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), inset 0 -1px 0 rgba(255, 201, 74, 0.08), 0 10px 26px rgba(0, 0, 0, 0.46), 0 0 24px rgba(123, 63, 242, 0.12);
+}
+.bw-shell:not(.bw-profile-route) .bw-welcome::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  background: linear-gradient(135deg, rgba(255, 235, 170, 0.85), rgba(255, 255, 255, 0.05) 34%, rgba(168, 85, 247, 0.55) 72%, rgba(255, 95, 162, 0.7));
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+  opacity: 0.55;
+}
+.bw-welcome-glow {
+  position: absolute;
+  width: 120px;
+  height: 120px;
+  right: -46px;
+  top: -58px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 201, 74, 0.34), transparent 68%);
+  pointer-events: none;
+}
+.bw-shell:not(.bw-profile-route) .bw-welcome-ava {
+  position: relative;
+  width: 46px;
+  height: 46px;
+  font-size: 15px;
+  font-weight: 900;
+  letter-spacing: 0.02em;
+  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.34), 0 0 0 2px rgba(255, 201, 74, 0.36), 0 6px 16px rgba(0, 0, 0, 0.42);
+}
+.bw-welcome-online {
+  position: absolute;
+  right: -1px;
+  bottom: 1px;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: #34d97a;
+  border: 2px solid #10111d;
+  box-shadow: 0 0 8px rgba(52, 217, 122, 0.85);
+}
+.bw-shell:not(.bw-profile-route) .bw-welcome-txt {
+  position: relative;
+  z-index: 1;
+  gap: 2px;
+  min-width: 0;
+}
+.bw-welcome-kicker {
+  font-size: 8px;
+  font-weight: 900;
+  letter-spacing: 0.16em;
+  color: #ffd76a;
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.bw-welcome-kicker em { font-style: normal; color: #a78bfa; margin: 0 2px; }
+.bw-shell:not(.bw-profile-route) .bw-welcome-txt b {
+  font-size: 14px;
+  font-weight: 900;
+  letter-spacing: -0.01em;
+  color: #fff;
+  line-height: 1.2;
+}
+.bw-welcome-check {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+  margin-left: 2px;
+  border-radius: 50%;
+  font-size: 9px;
+  font-weight: 900;
+  color: #241300;
+  background: linear-gradient(150deg, #fff0b0, #ffb020);
+  box-shadow: 0 0 8px rgba(255, 180, 40, 0.55);
+  vertical-align: 1px;
+}
+.bw-welcome-meta {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  font-size: 10px;
+  font-weight: 700;
+  color: #aab3cf;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.bw-welcome-meta > span:first-child { overflow: hidden; text-overflow: ellipsis; }
+.bw-welcome-meta > i { width: 3px; height: 3px; border-radius: 50%; background: #7b819c; flex: none; }
+.bw-welcome-tier {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex: none;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 8.5px;
+  font-weight: 900;
+  color: #2a1300;
+  background: linear-gradient(95deg, #ffe9a6, #ffb020);
+  box-shadow: 0 2px 8px rgba(255, 170, 30, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.6);
+}
+.bw-welcome-bal {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 1px;
+  flex: none;
+  padding: 7px 9px;
+  border-radius: 12px;
+  background: linear-gradient(150deg, rgba(255, 201, 74, 0.16), rgba(16, 14, 28, 0.74));
+  border: 1px solid rgba(255, 214, 120, 0.3);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 4px 12px rgba(0, 0, 0, 0.28);
+}
+.bw-welcome-bal small { font-size: 7.5px; font-weight: 800; letter-spacing: 0.08em; color: #c8b98f; text-transform: uppercase; }
+.bw-welcome-bal b { font-size: 12px; font-weight: 900; color: #ffe08a; letter-spacing: -0.01em; white-space: nowrap; }
+@media (max-width: 359px) {
+  .bw-shell:not(.bw-profile-route) .bw-welcome { gap: 8px; padding: 10px; }
+  .bw-shell:not(.bw-profile-route) .bw-welcome-ava { width: 40px; height: 40px; }
+  .bw-welcome-bal { padding: 6px 7px; }
+  .bw-welcome-bal b { font-size: 11px; }
+}
+
+/* ---------- marquee: soft fade instead of hard-clipped text ---------- */
+.bw-marquee-track {
+  -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 14px, #000 calc(100% - 20px), transparent 100%);
+  mask-image: linear-gradient(90deg, transparent 0, #000 14px, #000 calc(100% - 20px), transparent 100%);
+}
+.bw-marquee-inner { animation-duration: 34s; }
+.bw-marquee-inner span { padding-right: 54px; }
+
+/* ---------- game cards: vivid cover-first posters, provider colour glow ---------- */
+.bw-shell:not(.bw-profile-route) .bw-card {
+  border-color: color-mix(in srgb, var(--pb1, #ffc94a) 34%, rgba(255, 255, 255, 0.16));
+  box-shadow:
+    0 6px 14px rgba(0, 0, 0, 0.55),
+    0 0 14px color-mix(in srgb, var(--pb1, #ffc94a) 18%, transparent),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+}
+.bw-shell .bw-card-art {
+  filter: saturate(1.18) contrast(1.06) brightness(1.04);
+  object-position: center 42%;
+}
+.bw-shell .bw-card:hover .bw-card-art { filter: saturate(1.24) contrast(1.07) brightness(1.06); }
+.bw-shell:not(.bw-profile-route) .bw-card-shade {
+  background:
+    linear-gradient(180deg, rgba(4, 5, 12, 0.12) 0%, rgba(4, 5, 12, 0) 22%, rgba(4, 5, 12, 0) 64%, rgba(4, 5, 12, 0.6) 83%, rgba(4, 5, 12, 0.94) 100%),
+    linear-gradient(90deg, rgba(4, 5, 12, 0.08), transparent 30%);
+}
+.bw-shell:not(.bw-profile-route) .bw-card::before {
+  background: linear-gradient(140deg, color-mix(in srgb, var(--pb1, #ffc94a) 82%, #fff), rgba(255, 255, 255, 0.08) 38%, color-mix(in srgb, var(--pb2, #a855f7) 76%, #fff) 76%, rgba(255, 255, 255, 0.38));
+  opacity: 0.46;
+}
+.bw-shell:not(.bw-profile-route) .bw-card:hover::before { opacity: 1; }
+.bw-shell .bw-card-name {
+  font-weight: 900;
+  letter-spacing: -0.01em;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.95), 0 0 8px rgba(0, 0, 0, 0.72);
+}
+
+/* rails: colour-coded heading + bigger, brighter poster cards */
+.bw-shell:not(.bw-profile-route) .bw-rail-sec {
+  position: relative;
+  margin-top: 17px;
+  padding: 10px 9px 2px;
+  border-radius: 18px;
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.035), rgba(255, 255, 255, 0) 42%);
+  border: 1px solid rgba(255, 255, 255, 0.055);
+}
+.bw-shell:not(.bw-profile-route) .bw-rail-head { margin: 0 1px 9px; }
+.bw-shell:not(.bw-profile-route) .bw-rail-title h2 {
+  font-size: 15px;
+  letter-spacing: -0.02em;
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.5);
+}
+.bw-shell:not(.bw-profile-route) .bw-rail-ico {
+  background: linear-gradient(150deg, #fff0b0 0%, #ffc94a 34%, #ff7a3d 62%, #a855f7 100%);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5), 0 0 14px rgba(255, 160, 40, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.65);
+}
+.bw-shell .bw-rail {
+  gap: 7px;
+  padding: 2px 1px 9px;
+}
+.bw-shell .bw-rail .bw-card {
+  border-radius: 11px;
+  box-shadow:
+    0 7px 15px rgba(0, 0, 0, 0.58),
+    0 0 14px color-mix(in srgb, var(--pb1, #ffc94a) 22%, transparent);
+}
+@media (max-width: 420px) {
+  .bw-shell:not(.bw-profile-route) .bw-rail-sec { padding: 8px 7px 1px; border-radius: 15px; }
+  .bw-shell:not(.bw-profile-route) .bw-rail-head { margin-bottom: 7px; }
+  .bw-shell:not(.bw-profile-route) .bw-rail-title h2 { font-size: 14px; }
+  .bw-shell .bw-rail .bw-card { border-radius: 10px; }
+}
+
+/* ---------- floating support: compact dock, less content overlap ---------- */
+@media (max-width: 560px) {
+  .bw-shell .bw-float {
+    right: 7px;
+    bottom: calc(var(--bw-botnav-h) + 10px + env(safe-area-inset-bottom));
+    gap: 6px;
+  }
+  .bw-shell .bw-float-btn { width: 40px; height: 40px; }
+  .bw-shell .bw-float-btn.bw-float-247 b { font-size: 9.5px; }
+  .bw-shell .bw-float-btn.bw-float-247 small { font-size: 6.5px; }
+}
+

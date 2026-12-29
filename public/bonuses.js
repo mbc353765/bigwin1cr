@@ -139,7 +139,7 @@ function overviewCard(program, data, ctx) {
         <h3>${esc(program.nameBn || meta.bn)}</h3>
         <span>${esc(program.name || meta.en)}</span>
       </div>
-      <span class="rw-program-chip">${program.enabled ? 'LIVE' : 'OFF'}</span>
+      <span class="rw-program-chip">${program.enabled ? 'ACTIVE' : 'OFF'}</span>
     </div>
     <div class="rw-program-headline">${headline}</div>
     <div class="rw-program-sub">${sub}</div>
@@ -172,10 +172,10 @@ function renderOverview(data, ctx) {
     </div>
     <div class="rw-card-head" style="padding:0 2px">
       <h2 style="font-size:15px">সব বোনাস প্রোগ্রাম <span>All bonus programs</span></h2>
-      <span class="rw-chip gold rw-count">DEMO</span>
+      <span class="rw-chip gold rw-count">PREMIUM</span>
     </div>
     <div class="rw-program-grid">${sorted.map((p) => overviewCard(p, data, ctx)).join('')}</div>
-    <div class="rw-note" style="margin-top:12px"><span class="ico">ℹ</span><div>বোনাস ক্লেইম করলে টার্নওভার শর্ত (বেটের পরিমাণ) পূরণ করতে হয় এবং নির্দিষ্ট মেয়াদের মধ্যে ব্যবহার করতে হয়। শর্ত ও শতাংশ অ্যাডমিন প্যানেল থেকে নিয়ন্ত্রিত হয়। সবকিছু ডেমো — আসল টাকা নয়।</div></div>`;
+    <div class="rw-note" style="margin-top:12px"><span class="ico">ℹ</span><div>বোনাস ক্লেইম করলে টার্নওভার শর্ত (বেটের পরিমাণ) পূরণ করতে হয় এবং নির্দিষ্ট মেয়াদের মধ্যে ব্যবহার করতে হয়। শর্ত ও শতাংশ অ্যাডমিন প্যানেল থেকে নিয়ন্ত্রিত হয়।</div></div>`;
 }
 
 function renderSignin(data, ctx) {
@@ -256,7 +256,8 @@ function renderGrants(data, ctx) {
     const left = daysLeft(g.expiresAt);
     const req = Number(g.turnoverRequired) || 0;
     const done = Number(g.turnoverDone) || 0;
-    return `<article class="rw-grant ${st.cls}">
+    const note = String(g.note || '').replace(/^Demo\s+/i, '').replace(/\s*\(demo\)/gi, '').trim();
+    return `<article class="rw-grant ${st.cls} tone-${meta.tone}">
           <div class="rw-grant-head">
             <img class="rw-grant-ico" src="${esc(meta.art)}" alt="" loading="lazy" />
             <div class="rw-grant-title">
@@ -268,7 +269,7 @@ function renderGrants(data, ctx) {
               <span class="rw-badge ${st.cls}">${st.bn} · ${st.en}</span>
             </div>
           </div>
-          ${g.note ? `<div class="rw-grant-note">${esc(g.note)}</div>` : ''}
+          ${note ? `<div class="rw-grant-note">${esc(note)}</div>` : ''}
           <div class="rw-turnover">
             <div class="rw-turnover-top">
               <span>টার্নওভার প্রগ্রেস · Turnover</span>

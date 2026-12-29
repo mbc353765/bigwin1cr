@@ -45,16 +45,24 @@ function paintChips() {
       el.innerHTML = `<span class="bw-vip-chip-ico">👑</span><span class="bw-vip-chip-txt">${esc(st ? st.levelCode : 'VIP')}</span>`;
       el.title = st ? `VIP ${st.levelCode} · ${fmtNum(st.points)} pts` : 'VIP';
     } else {
-      const next = st && st.nextLevelInfo
-        ? `Next ${st.nextLevelInfo.code}: ৳${fmt2(st.nextLevelInfo.remainingDeposit)} deposit · ৳${fmt2(st.nextLevelInfo.remainingBet)} bet`
+      const next = st && st.nextLevelInfo;
+      const pct = next
+        ? Math.max(0, Math.min(100, Math.round(Number(next.pct ?? Math.min(Number(next.depositPct) || 0, Number(next.betPct) || 0)))))
+        : 100;
+      const nextLine = next
+        ? `Next ${esc(next.code)}: ৳${fmt2(next.remainingDeposit)} deposit · ৳${fmt2(next.remainingBet)} bet`
         : (st ? 'Top VIP level reached' : 'VIP levels, bonuses & tasks');
-      el.innerHTML = `<span class="bw-vip-chip-left">
-        <span class="bw-vip-chip-ico">👑</span>
-        <span class="bw-vip-chip-main">
-          <b>${st ? `${esc(st.levelCode)} · ${esc(st.levelName)}` : 'BigWin VIP'}</b>
-          <small>${st ? esc(next) : 'লেভেল, বোনাস ও টাস্ক দেখুন'}</small>
+      el.innerHTML = `<span class="bw-vip-chip-aura" aria-hidden="true"></span>
+        <span class="bw-vip-chip-left">
+          <span class="bw-vip-chip-ico"><span class="bw-vip-crown">👑</span></span>
+          <span class="bw-vip-chip-main">
+            <span class="bw-vip-chip-kicker">BIGWIN VIP <em>${st ? esc(st.levelCode) : 'MEMBER'}</em></span>
+            <b>${st ? `${esc(st.levelCode)}${next ? ` <i>→</i> ${esc(next.code)}` : ' <i>MAX</i>'}` : 'BigWin VIP'}</b>
+            <small>${st ? nextLine : 'লেভেল, বোনাস ও টাস্ক দেখুন'}</small>
+            <span class="bw-vip-chip-progress" aria-hidden="true"><i style="width:${pct}%"></i></span>
+          </span>
         </span>
-      </span><span class="bw-vip-chip-go">VIP →</span>`;
+        <span class="bw-vip-chip-go"><small>${pct}%</small><span>VIP <b>→</b></span></span>`;
     }
   });
 }
@@ -81,8 +89,12 @@ function ensureChips() {
       a.className = 'bw-vip-chip bw-vip-chip-lobby';
       a.href = '#/vip';
       a.dataset.vipChip = 'lobby';
-      a.setAttribute('aria-label', 'VIP Center');
-      view.insertBefore(a, view.firstChild);
+      a.setAttribute('aria-label', 'VIP Center — level progress and rewards');
+      // Keep the VIP progress card in the middle of the lobby (after the category tiles),
+      // never as a second level badge above the welcome ribbon.
+      const cats = view.querySelector(':scope > .bw-cats');
+      if (cats) cats.insertAdjacentElement('afterend', a);
+      else view.insertBefore(a, view.firstChild);
     } else if ((!isLobby || isVipPage) && existing) {
       existing.remove();
     }
