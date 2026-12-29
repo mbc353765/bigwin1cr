@@ -109,6 +109,7 @@ const WIDE_LOGO_CODES = new Set(['AG_HOT_BG', 'AG_HOT_HSD', 'HOT_OAKS', 'AG_HOT_
 /* Crisp inline SVG icon set (no external deps, no emoji fonts needed). */
 const BW_SVG_PATHS = {
   menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
+  home: '<path d="M3.5 10.5 12 3.5l8.5 7"/><path d="M5.5 9.5V20h13V9.5"/><path d="M9.8 20v-5.2h4.4V20"/>',
   gift: '<rect x="3.5" y="8" width="17" height="12" rx="2"/><path d="M3.5 12h17M12 8v12"/><path d="M12 8c-1.5-3-5-3.5-5-1.5S9.5 8 12 8Zm0 0c1.5-3 5-3.5 5-1.5S14.5 8 12 8Z"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   headset: '<path d="M4 14v-2a8 8 0 0 1 16 0v2"/><rect x="2.5" y="13" width="4" height="6.5" rx="1.8"/><rect x="17.5" y="13" width="4" height="6.5" rx="1.8"/><path d="M19.5 19.5a2.5 2.5 0 0 1-2.5 2.5h-3"/>',
@@ -219,12 +220,12 @@ export function bwShell(ctx, active, content) {
   const { state, esc, avatarBg, initials } = ctx;
   const u = state.user || {};
   const demo = state.meta?.demoMode;
-  const activeKey = ['lobby', 'wallet', 'history', 'game', 'bonuses'].includes(active) ? 'menu' : active;
+  const activeKey = ['lobby', 'wallet', 'history', 'game', 'bonuses'].includes(active) ? 'lobby' : active;
   const lang = getLang();
   const hidden = isHidden();
   const brandLogo = state.meta?.brand?.logo || '/img/home/brand-logo.webp';
   const navItems = [
-    { key: 'menu', icon: 'menu', label: 'Menu', attrs: 'data-bw-open="menu"' },
+    { key: 'lobby', icon: 'home', label: 'Home', attrs: 'href="#/lobby" data-bw-home' },
     { key: 'promotions', icon: 'gift', label: 'Promotion', attrs: 'href="#/promotions"' },
     { key: 'deposit', icon: 'plus', label: 'Deposit', attrs: 'data-bw-open="deposit"', cls: 'bw-nav-deposit' },
     { key: 'agent', icon: 'headset', label: 'Agent', attrs: 'data-bw-open="agent"' },
@@ -238,6 +239,7 @@ export function bwShell(ctx, active, content) {
       <a class="bw-brand bw-brand-logo" href="#/lobby" aria-label="BigWin1CR Lobby">
         <img class="bw-brand-img" src="${esc(brandLogo)}" alt="BigWin1CR" width="360" height="209" decoding="async" onerror="this.onerror=null;this.src='/img/home/brand-logo.webp'" />
       </a>
+      <button class="bw-menu-btn" type="button" data-bw-open="menu" aria-label="Menu" title="Menu">${bwIcon('menu')}</button>
       <nav class="bw-topnav" aria-label="Primary">
         ${TOP_NAV.map((n) => `<a href="${n.hash}" class="${active === n.key ? 'active' : ''}">${n.label}</a>`).join('')}
       </nav>
@@ -1255,6 +1257,21 @@ export function initHome(ctx) {
 
     const toastEl = t.closest('[data-bw-toast]');
     if (toastEl) { ctx.toast(toastEl.dataset.bwToast, 'info'); return; }
+
+    const homeEl = t.closest('[data-bw-home]');
+    if (homeEl) {
+      e.preventDefault();
+      ctx.state.lobby.category = 'all';
+      ctx.state.lobby.search = '';
+      ctx.state.lobby.provider = 'all';
+      ctx.state.lobby.sort = 'popular';
+      ctx.state.lobby.view = 'all';
+      ctx.state.lobby.group = '';
+      closeSheet();
+      ctx.navigate('#/lobby');
+      try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch { /* ignore */ }
+      return;
+    }
 
     const openEl = t.closest('[data-bw-open]');
     if (openEl) { e.preventDefault(); openSheet(ctx, openEl.dataset.bwOpen); return; }
