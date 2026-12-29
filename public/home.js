@@ -239,7 +239,7 @@ export function bwShell(ctx, active, content) {
   const isLobby = active === 'lobby';
   const langHtml = lang === 'en' ? '<span class="bw-lang-en">EN</span>' : bwIcon('flagBD');
   return `
-  <div class="player-shell bw-shell${active === 'profile' ? ' bw-profile-route' : ''}">
+  <div class="player-shell bw-shell bw-route-${active}${active === 'profile' ? ' bw-profile-route' : ''}">
     <header class="bw-topbar">
       <a class="bw-brand bw-brand-logo" href="#/lobby" aria-label="BigWin1CR Lobby">
         <img class="bw-brand-img" src="${esc(brandLogo)}" alt="BigWin1CR" width="360" height="209" decoding="async" onerror="this.onerror=null;this.src='/img/home/brand-logo.webp'" />
