@@ -242,7 +242,7 @@ export function bwShell(ctx, active, content) {
   <div class="player-shell bw-shell bw-route-${active}${active === 'profile' ? ' bw-profile-route' : ''}">
     <header class="bw-topbar">
       <a class="bw-brand bw-brand-logo" href="#/lobby" aria-label="BigWin1CR Lobby">
-        <img class="bw-brand-img" src="${esc(brandLogo)}" alt="BigWin1CR" width="360" height="209" decoding="async" onerror="this.onerror=null;this.src='/img/home/brand-logo.webp'" />
+        <img class="bw-brand-img" src="${esc(brandLogo)}" alt="BigWin1CR" width="512" height="512" decoding="async" onerror="this.onerror=null;this.src='/img/home/brand-logo.webp'" />
       </a>
       <button class="bw-menu-btn" type="button" data-bw-open="menu" aria-label="Menu" title="Menu">${bwIcon('menu')}</button>
       <nav class="bw-topnav" aria-label="Primary">
@@ -961,8 +961,10 @@ export function openSheet(ctx, kind) {
         { icon: 'headset', label: 'সাপোর্ট ২৪/৭', attrs: 'data-bw-open="support"' },
       ] },
     ];
+    const menuLogo = state.meta?.brand?.logo || '/img/home/brand-logo.webp';
     const html = `
       ${sheetHead('মেনু', '', false)}
+      <div class="bw-menu-brand"><img src="${esc(menuLogo)}" alt="BigWin1CR" width="512" height="512" decoding="async" onerror="this.onerror=null;this.src='/img/home/brand-logo.webp'" /><div><b>BigWin1CR</b><small>প্রিমিয়াম ক্যাসিনো লবি</small></div></div>
       <div class="bw-menu-user">
         <span class="avatar" style="background:${avatarBg(u.avatarHue ?? 220)}">${esc(initials(u.name))}</span>
         <div class="bw-menu-user-txt"><b>${esc(u.name || 'Player')}</b><small>@${esc(u.username || 'player')} · ${esc(tierName)} টিয়ার</small></div>

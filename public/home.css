@@ -656,6 +656,18 @@
 .bw-dep-success .bw-summary { text-align: left; }
 
 /* menu / agent / support / transfer sheets */
+.bw-menu-brand {
+  display: flex; align-items: center; gap: 10px; margin: 0 0 10px;
+  padding: 9px 12px; border-radius: 14px;
+  background: linear-gradient(135deg, rgba(255, 201, 74, 0.12), rgba(168, 85, 247, 0.07));
+  border: 1px solid rgba(255, 201, 74, 0.24);
+}
+.bw-menu-brand img {
+  width: 40px; height: 40px; object-fit: contain; flex: none;
+  filter: drop-shadow(0 3px 10px rgba(255, 170, 40, 0.45));
+}
+.bw-menu-brand b { display: block; font-size: 14px; font-weight: 900; letter-spacing: -0.02em; color: #7a4a05; }
+.bw-menu-brand small { display: block; font-size: 10px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: #8a6a2a; }
 .bw-menu-user {
   display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 16px; margin-bottom: 12px;
   background: linear-gradient(140deg, rgba(123, 63, 242, 0.32), rgba(255, 201, 74, 0.1) 80%, transparent);
@@ -1368,6 +1380,10 @@
 }
 
 /* ---------- member center heading + grid ---------- */
+.pf-brand-mark {
+  width: 30px; height: 30px; object-fit: contain; flex: none;
+  filter: drop-shadow(0 3px 8px rgba(255, 170, 40, 0.4));
+}
 .pf-mc-head { display: flex; align-items: center; gap: 10px; margin: 4px 2px 12px; }
 .pf-mc-pill {
   display: inline-flex; align-items: center; height: 30px; padding: 0 14px; border-radius: 999px;
@@ -2931,6 +2947,8 @@
   display: block;
   height: 44px;
   width: auto;
+  max-width: none;
+  object-fit: contain;
   border-radius: 10px;
   filter: drop-shadow(0 4px 12px rgba(255, 170, 40, 0.4));
 }

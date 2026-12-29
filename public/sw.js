@@ -1,7 +1,7 @@
-/* BigWin1CR — PWA service worker (v22).
+/* BigWin1CR — PWA service worker (v23).
    Strategy: network-first for pages and code assets (always fresh), cache-first for images.
    /api/*: network-only (never cached). */
-const CACHE = 'bigwin1cr-v22';
+const CACHE = 'bigwin1cr-v23';
 const CORE_ASSETS = [
   '/',
   '/index.html',
@@ -18,6 +18,13 @@ const CORE_ASSETS = [
   '/manifest.webmanifest',
   '/img/icon-192.png',
   '/img/icon-512.png',
+  '/img/icon-maskable-512.png',
+  '/img/apple-touch-icon.png',
+  '/img/favicon-32.png',
+  '/img/favicon-16.png',
+  '/favicon.ico',
+  '/img/home/brand-logo.webp',
+  '/img/home/hero-brand-logo.webp',
 ];
 
 self.addEventListener('install', (event) => {

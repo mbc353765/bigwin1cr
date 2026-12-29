@@ -185,7 +185,7 @@ function adminShell(active, title, content) {
   return `
   <div class="admin-shell">
     <aside class="admin-side">
-      <a class="brand" href="#/dashboard"><span class="brand-mark">B</span><span>BigWin1CR Admin<small>Merchant Panel</small></span></a>
+      <a class="brand" href="#/dashboard"><img class="brand-img" src="/img/home/brand-logo.webp" alt="BigWin1CR" width="512" height="512" decoding="async" onerror="this.style.display='none'" /><span>BigWin1CR Admin<small>Merchant Panel</small></span></a>
       <div class="side-label">Menu</div>
       ${SECTIONS.map((s) => `<a class="side-link ${active === s.key ? 'active' : ''}" href="#/${s.key}"><span class="ico">${s.icon}</span><span>${s.label} <span class="muted" style="font-weight:500;font-size:11px">${s.en}</span></span>${s.pill && pillValue(s.pill) > 0 ? `<span class="pill">${pillValue(s.pill)}</span>` : ''}</a>`).join('')}
       <div class="side-foot">
@@ -312,7 +312,7 @@ function renderLogin() {
   $('#app').innerHTML = `
   <div class="admin-login">
     <div class="login-card">
-      <div class="brand" style="justify-content:center"><span class="brand-mark">B</span><span>BigWin1CR Admin<small>Merchant Panel</small></span></div>
+      <div class="brand" style="justify-content:center"><img class="brand-img brand-img-lg" src="/img/home/brand-logo.webp" alt="BigWin1CR" width="512" height="512" decoding="async" onerror="this.style.display='none'" /><span>BigWin1CR Admin<small>Merchant Panel</small></span></div>
       <h1 style="text-align:center;margin:18px 0 6px;font-size:23px">🛡️ Admin Login</h1>
       <p class="lead" style="text-align:center;margin:0 0 18px">অ্যাডমিন প্যানেলে প্রবেশ করতে পাসওয়ার্ড দিন। পাসওয়ার্ড <span class="mono">.env</span>-এর <span class="mono">ADMIN_PASSWORD</span> থেকে যাচাই হয়।</p>
       ${meta.demoMode ? `<div class="alert alert-demo mb-2"><span>🧪</span><div><strong>Demo dataset:</strong> এই প্যানেলের সব সংখ্যা, প্লেয়ার ও ট্রানজেকশন ডেমো ডেটা — আসল Agsoft merchant ডেটা নয়।</div></div>` : ''}

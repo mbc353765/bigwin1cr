@@ -1138,16 +1138,22 @@ table.table { width: 100%; border-collapse: collapse; font-size: 13px; min-width
 /* user brand logo for login / auth screen */
 .brand.brand-logo { gap: 10px; align-items: center; }
 .brand-logo-img {
-  display: block; height: 56px; width: auto; max-width: 190px;
-  border-radius: 12px;
+  display: block; height: 64px; width: auto; max-width: 190px;
+  border-radius: 0; object-fit: contain;
   filter: drop-shadow(0 6px 16px rgba(245, 185, 66, 0.35));
 }
+.brand .brand-img {
+  width: 42px; height: 42px; object-fit: contain; flex: none;
+  filter: drop-shadow(0 4px 12px rgba(255, 170, 40, 0.42));
+}
+.brand .brand-img-lg { width: 68px; height: 68px; }
+.admin-side .brand .brand-img { width: 44px; height: 44px; }
 .brand-merchant {
   display: block; font-size: 10px; font-weight: 700; color: var(--muted);
   letter-spacing: 0.14em; text-transform: uppercase;
 }
 @media (max-width: 520px) {
-  .brand-logo-img { height: 46px; max-width: 150px; }
+  .brand-logo-img { height: 50px; max-width: 160px; }
   .brand-merchant { display: none; }
 }
 

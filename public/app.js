@@ -1,7 +1,7 @@
 /* BigWin1CR — player-facing SPA (vanilla JS, hash router) */
 import { renderPayPage } from './pay.js?v=6';
 import { renderBonuses } from './bonuses.js?v=6';
-import { bwShell, bwCard, bindCards, renderHomeLobby, initHome, paintBalance, recordRecent, providerLogoCode, providerBrand, bwIcon } from './home.js?v=13';
+import { bwShell, bwCard, bindCards, renderHomeLobby, initHome, paintBalance, recordRecent, providerLogoCode, providerBrand, bwIcon } from './home.js?v=14';
 import { renderVipPage, initVipBadge, refreshVipBadge } from './vip.js?v=6';
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -218,7 +218,7 @@ function renderLogin() {
     <section class="login-panel">
       <div class="login-card login-card-player">
         <div class="login-brand">
-          <div class="brand brand-logo"><img class="brand-logo-img" src="${esc(brandLogo)}" alt="BigWin1CR" width="360" height="209" decoding="async" onerror="this.onerror=null;this.src='/img/home/brand-logo.webp'" /><small class="brand-merchant">${esc(meta.merchantName || 'Merchant')}</small></div>
+          <div class="brand brand-logo"><img class="brand-logo-img" src="${esc(brandLogo)}" alt="BigWin1CR" width="512" height="512" decoding="async" onerror="this.onerror=null;this.src='/img/home/brand-logo.webp'" /><small class="brand-merchant">${esc(meta.merchantName || 'Merchant')}</small></div>
           <span class="login-secure">🔒 নিরাপদ লগইন</span>
         </div>
         <h1>স্বাগতম 👋</h1>
@@ -1175,6 +1175,7 @@ async function renderProfile() {
     return;
   }
   const p = d.player, s = d.stats;
+  const brandLogo = state.meta?.brand?.logo || '/img/home/brand-logo.webp';
   const fav = d.favoriteCategory ? catLabel(d.favoriteCategory) : null;
   const announcements = (state.meta?.announcements || []).filter((a) => a.active !== false);
   const rewardsCount = promos.filter((x) => !x.claimed).length;
@@ -1249,7 +1250,7 @@ async function renderProfile() {
         </div>
       </section>
 
-      <div class="pf-mc-head"><span class="pf-mc-pill">Member Center</span><i></i></div>
+      <div class="pf-mc-head"><img class="pf-brand-mark" src="${esc(brandLogo)}" alt="BigWin1CR" width="512" height="512" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='/img/home/brand-logo.webp'" /><span class="pf-mc-pill">Member Center</span><i></i></div>
       <section class="pf-grid" aria-label="Member Center">
         ${items.map(itemHtml).join('')}
       </section>
