@@ -1,7 +1,7 @@
-/* BigWin1CR — PWA service worker (v17).
+/* BigWin1CR — PWA service worker (v18).
    Strategy: network-first for pages and code assets (always fresh), cache-first for images.
    /api/*: network-only (never cached). */
-const CACHE = 'bigwin1cr-v17';
+const CACHE = 'bigwin1cr-v18';
 const CORE_ASSETS = [
   '/',
   '/index.html',

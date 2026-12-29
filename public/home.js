@@ -220,7 +220,7 @@ export function bwShell(ctx, active, content) {
   const { state, esc, avatarBg, initials } = ctx;
   const u = state.user || {};
   const demo = state.meta?.demoMode;
-  const activeKey = ['lobby', 'wallet', 'history', 'game', 'bonuses'].includes(active) ? 'lobby' : active;
+  const activeKey = active === 'bonuses' ? 'rewards' : (['lobby', 'wallet', 'history', 'game'].includes(active) ? 'lobby' : active);
   const lang = getLang();
   const hidden = isHidden();
   const brandLogo = state.meta?.brand?.logo || '/img/home/brand-logo.webp';
@@ -228,7 +228,7 @@ export function bwShell(ctx, active, content) {
     { key: 'lobby', icon: 'home', label: 'Home', attrs: 'href="#/lobby" data-bw-home' },
     { key: 'promotions', icon: 'gift', label: 'Promotion', attrs: 'href="#/promotions"' },
     { key: 'deposit', icon: 'plus', label: 'Deposit', attrs: 'data-bw-open="deposit"', cls: 'bw-nav-deposit' },
-    { key: 'agent', icon: 'headset', label: 'Agent', attrs: 'data-bw-open="agent"' },
+    { key: 'rewards', icon: 'ticket', label: 'Reward', attrs: 'href="#/bonuses"' },
     { key: 'profile', icon: 'user', label: 'Profile', attrs: 'href="#/profile"' },
   ];
   const isLobby = active === 'lobby';
