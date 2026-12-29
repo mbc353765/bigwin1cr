@@ -83,20 +83,27 @@ function ensureChips() {
   if (view) {
     const isVipPage = Boolean(view.querySelector('.vip-page'));
     const isLobby = Boolean(view.querySelector('.bw-marquee, .bw-hero'));
-    const existing = view.querySelector(':scope > .bw-vip-chip-lobby');
+    const existing = view.querySelector('.bw-vip-chip-lobby');
+    const slot = view.querySelector('#bwVipSlot');
     if (isLobby && !isVipPage && !existing) {
       const a = document.createElement('a');
       a.className = 'bw-vip-chip bw-vip-chip-lobby';
       a.href = '#/vip';
       a.dataset.vipChip = 'lobby';
       a.setAttribute('aria-label', 'VIP Center — level progress and rewards');
-      // Keep the VIP progress card in the middle of the lobby (after the category tiles),
-      // never as a second level badge above the welcome ribbon.
-      const cats = view.querySelector(':scope > .bw-cats');
-      if (cats) cats.insertAdjacentElement('afterend', a);
-      else view.insertBefore(a, view.firstChild);
+      // Default lobby: compact VIP card sits right after the first game rows
+      // (inside the grid's mid slot, below the compact provider strip).
+      // Filtered views: fall back to just after the category chips.
+      if (slot) slot.appendChild(a);
+      else {
+        const cats = view.querySelector(':scope > .bw-cats');
+        if (cats) cats.insertAdjacentElement('afterend', a);
+        else view.insertBefore(a, view.firstChild);
+      }
     } else if ((!isLobby || isVipPage) && existing) {
       existing.remove();
+    } else if (existing && isLobby && slot && existing.parentElement !== slot) {
+      slot.appendChild(existing);
     }
   }
   paintChips();

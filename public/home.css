@@ -5244,3 +5244,314 @@
 .bw-sheet .bw-prov-sheet-row:hover { border-color: rgba(47, 125, 246, 0.45); }
 .bw-sheet .bw-prov-sheet-count em { color: var(--acc-sapphire-deep); }
 .bw-sheet .bw-prov-sheet-row .ch-arrow { color: var(--acc-sapphire); }
+
+/* ============================================================
+   COMPACT LOBBY TOP (mobile-first)
+   Slim welcome/marquee/hero, chip category row, one compact
+   Popular rail (no giant section cards), compact provider strip
+   and VIP chip — so the all-games grid starts in the first screen.
+   Appended last so it wins over the earlier lobby passes.
+   ============================================================ */
+
+/* compact category chips (icon + label + count in one slim row) */
+.bw-shell.bw-shell.bw-route-lobby .bw-cats {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 6px;
+  padding: 2px 2px 6px;
+  margin: 0 -2px 2px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  scroll-snap-type: x proximity;
+}
+.bw-shell.bw-shell.bw-route-lobby .bw-cats::-webkit-scrollbar { display: none; }
+.bw-shell.bw-shell.bw-route-lobby .bw-tile {
+  flex: 0 0 auto;
+  width: auto;
+  height: 36px;
+  min-height: 36px;
+  padding: 0 9px 0 7px;
+  border-radius: 999px;
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  transform: none;
+  scroll-snap-align: start;
+}
+.bw-shell.bw-shell.bw-route-lobby .bw-tile::before { border-radius: inherit; }
+.bw-shell.bw-shell.bw-route-lobby .bw-tile::after { display: none; }
+.bw-shell.bw-shell.bw-route-lobby .bw-tile:hover { transform: translateY(-1px); }
+.bw-shell.bw-shell.bw-route-lobby .bw-tile:active { transform: scale(0.96); }
+.bw-shell.bw-shell.bw-route-lobby .bw-tile-ico {
+  position: relative;
+  width: 15px;
+  height: 15px;
+  border-radius: 0;
+  font-size: 13px;
+  background: none;
+  border: none;
+  box-shadow: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+.bw-shell.bw-shell.bw-route-lobby .bw-tile-ico .bw-svg { width: 14px; height: 14px; stroke-width: 2.1; }
+.bw-shell.bw-shell.bw-route-lobby .bw-tile-label { font-size: 10px; font-weight: 800; line-height: 1; }
+.bw-shell.bw-shell.bw-route-lobby .bw-tile-count {
+  position: static;
+  min-width: 0;
+  height: auto;
+  padding: 1px 5px;
+  font-size: 7.5px;
+  line-height: 1.25;
+  box-shadow: none;
+}
+.bw-shell.bw-shell.bw-route-lobby .bw-tile.active {
+  transform: none;
+  box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--ta, #c9962e) 42%, transparent), 0 4px 10px rgba(var(--tar, 180, 120, 20), 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+
+/* compact rails: no enclosing section card, slim header, subtle See all link */
+.bw-shell.bw-shell.bw-route-lobby .bw-rail-sec.bw-rail-compact {
+  margin: 4px 0 2px;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.bw-shell.bw-shell.bw-route-lobby .bw-rail-compact .bw-rail-head {
+  margin: 0 1px 5px;
+  gap: 6px;
+}
+.bw-shell.bw-shell.bw-route-lobby .bw-rail-compact .bw-rail-title { gap: 6px; }
+.bw-shell.bw-shell.bw-route-lobby .bw-rail-compact .bw-rail-ico {
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
+  box-shadow: 0 2px 6px rgba(var(--accr, 150, 105, 25), 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+.bw-shell.bw-shell.bw-route-lobby .bw-rail-compact .bw-rail-ico .bw-svg { width: 12px; height: 12px; }
+.bw-shell.bw-shell.bw-route-lobby .bw-rail-compact .bw-rail-title h2 {
+  font-size: 12.5px;
+  font-weight: 900;
+  gap: 5px;
+  letter-spacing: -0.01em;
+}
+.bw-shell.bw-shell.bw-route-lobby .bw-rail-compact .bw-rail-count {
+  font-size: 7.5px;
+  padding: 1px 5px;
+  line-height: 1.3;
+  box-shadow: none;
+}
+.bw-shell.bw-shell.bw-route-lobby .bw-rail-compact .bw-rail-link {
+  min-height: 22px;
+  padding: 0 2px;
+  gap: 2px;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  font-size: 10px;
+  font-weight: 800;
+}
+.bw-shell.bw-shell.bw-route-lobby .bw-rail-compact .bw-rail-link:hover {
+  background: transparent;
+  color: #2a1d08;
+}
+.bw-shell.bw-shell.bw-route-lobby .bw-rail-compact .bw-rail-link .bw-svg { width: 10px; height: 10px; stroke-width: 2.4; }
+.bw-shell.bw-shell.bw-route-lobby .bw-rail-compact .bw-rail {
+  gap: 6px;
+  padding: 0 2px 3px;
+  margin: 0 -2px;
+}
+.bw-shell.bw-shell.bw-route-lobby .bw-rail-compact .bw-rail .bw-card { border-radius: 9px; }
+
+/* grid mid insert (provider strip + VIP card after the first 2 rows) */
+.bw-shell .bw-grid .bw-grid-mid {
+  grid-column: 1 / -1;
+  min-width: 0;
+  margin: 2px 0 0;
+}
+.bw-shell .bw-grid .bw-grid-mid #bwVipSlot { min-width: 0; }
+
+/* tighter all-games header + tools */
+.bw-shell.bw-shell.bw-route-lobby .bw-sec-games { margin: 8px 2px 6px; }
+.bw-shell.bw-shell.bw-route-lobby .bw-sec-games h2 { font-size: 14px; }
+.bw-shell.bw-shell.bw-route-lobby .bw-tools { margin-bottom: 6px; gap: 5px; }
+.bw-shell.bw-shell.bw-route-lobby .bw-search,
+.bw-shell.bw-shell.bw-route-lobby .bw-select { height: 40px; }
+
+/* compact lobby VIP card (mobile) */
+.bw-shell.bw-shell.bw-route-lobby .bw-vip-chip-lobby {
+  min-height: 0;
+  margin: 2px 0 0;
+  padding: 6px 9px;
+  gap: 8px;
+  border-radius: 13px;
+}
+.bw-shell.bw-shell.bw-route-lobby .bw-vip-chip-lobby .bw-vip-chip-left { gap: 7px; }
+.bw-shell.bw-shell.bw-route-lobby .bw-vip-chip-lobby .bw-vip-chip-ico {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  font-size: 15px;
+}
+.bw-shell.bw-shell.bw-route-lobby .bw-vip-chip-lobby .bw-vip-chip-ico::after { inset: -3px; border-radius: 12px; }
+.bw-shell.bw-shell.bw-route-lobby .bw-vip-chip-lobby .bw-vip-chip-kicker { display: none; }
+.bw-shell.bw-shell.bw-route-lobby .bw-vip-chip-lobby .bw-vip-chip-main { gap: 1px; }
+.bw-shell.bw-shell.bw-route-lobby .bw-vip-chip-lobby .bw-vip-chip-main b { font-size: 11.5px; }
+.bw-shell.bw-shell.bw-route-lobby .bw-vip-chip-lobby .bw-vip-chip-main small { font-size: 8px; }
+.bw-shell.bw-shell.bw-route-lobby .bw-vip-chip-lobby .bw-vip-chip-progress { height: 3px; margin-top: 2px; }
+.bw-shell.bw-shell.bw-route-lobby .bw-vip-chip-lobby .bw-vip-chip-go {
+  min-width: 42px;
+  padding: 4px 6px;
+  gap: 1px;
+  border-radius: 9px;
+  font-size: 8.5px;
+}
+.bw-shell.bw-shell.bw-route-lobby .bw-vip-chip-lobby .bw-vip-chip-go small { font-size: 6.5px; }
+.bw-shell.bw-shell.bw-route-lobby .bw-vip-chip-lobby .bw-vip-chip-go b { font-size: 10px; }
+
+/* ---------- phones: slim header stack ---------- */
+@media (max-width: 899px) {
+  .bw-shell.bw-shell.bw-route-lobby .bw-welcome {
+    min-height: 0;
+    margin: 0 0 6px;
+    padding: 7px 10px;
+    gap: 8px;
+    border-radius: 14px;
+  }
+  .bw-shell.bw-shell.bw-route-lobby .bw-welcome-ava { width: 32px; height: 32px; font-size: 11.5px; }
+  .bw-shell.bw-shell.bw-route-lobby .bw-welcome-kicker { display: none; }
+  .bw-shell.bw-shell.bw-route-lobby .bw-welcome-txt { gap: 1px; }
+  .bw-shell.bw-shell.bw-route-lobby .bw-welcome-txt b { font-size: 12px; }
+  .bw-shell.bw-shell.bw-route-lobby .bw-welcome-meta { font-size: 8.5px; gap: 4px; }
+  .bw-shell.bw-shell.bw-route-lobby .bw-welcome-tier { font-size: 7.5px; padding: 1px 5px; }
+  .bw-shell.bw-shell.bw-route-lobby .bw-welcome-bal { padding: 4px 7px; border-radius: 10px; }
+  .bw-shell.bw-shell.bw-route-lobby .bw-welcome-bal small { font-size: 6.5px; }
+  .bw-shell.bw-shell.bw-route-lobby .bw-welcome-bal b { font-size: 10.5px; }
+
+  .bw-shell.bw-shell.bw-route-lobby .bw-marquee {
+    height: 28px;
+    margin: 0 0 6px;
+    padding: 0 8px 0 6px;
+    gap: 6px;
+    border-radius: 10px;
+  }
+  .bw-shell.bw-shell.bw-route-lobby .bw-marquee-ico { width: 20px; height: 20px; }
+  .bw-shell.bw-shell.bw-route-lobby .bw-marquee-ico .bw-svg { width: 11px; height: 11px; }
+  .bw-shell.bw-shell.bw-route-lobby .bw-marquee-inner span { font-size: 11px; padding-right: 34px; }
+
+  .bw-shell.bw-shell.bw-route-lobby .bw-hero {
+    height: clamp(168px, 48vw, 200px);
+    border-radius: 16px;
+    margin-bottom: 8px;
+  }
+  .bw-shell.bw-shell.bw-route-lobby .bw-hero-copy {
+    width: calc(100% - 92px);
+    max-width: calc(100% - 92px);
+    padding: 10px 8px 16px 12px;
+    gap: 3px;
+  }
+  .bw-shell.bw-shell.bw-route-lobby .bw-hero-eyebrow { font-size: 6.5px; padding: 2px 6px; }
+  .bw-shell.bw-shell.bw-route-lobby .bw-hero-title { font-size: 19px; }
+  .bw-shell.bw-shell.bw-route-lobby .bw-hero-sub { display: none; }
+  .bw-shell.bw-shell.bw-route-lobby .bw-hero-meta { gap: 3px; }
+  .bw-shell.bw-shell.bw-route-lobby .bw-hero-prov,
+  .bw-shell.bw-shell.bw-route-lobby .bw-hero-live { font-size: 6.5px; padding: 2px 5px; }
+  .bw-shell.bw-shell.bw-route-lobby .bw-hero-cta { margin-top: 2px; }
+  .bw-shell.bw-shell.bw-route-lobby .bw-hero-cta .bw-btn-gold {
+    min-height: 28px;
+    padding: 0 9px;
+    font-size: 9px;
+    border-radius: 9px;
+  }
+  .bw-shell.bw-shell.bw-route-lobby .bw-hero-cta .bw-btn-gold .bw-svg { width: 11px; height: 11px; }
+  .bw-shell.bw-shell.bw-route-lobby .bw-hero-poster { width: 68px; right: 10px; gap: 4px; }
+  .bw-shell.bw-shell.bw-route-lobby .bw-hero-poster-frame { padding: 2px; border-radius: 10px; }
+  .bw-shell.bw-shell.bw-route-lobby .bw-hero-poster-frame img { border-radius: 8px; }
+  .bw-shell.bw-shell.bw-route-lobby .bw-hero-poster-badge { font-size: 5.5px; padding: 1px 4px; }
+  .bw-shell.bw-shell.bw-route-lobby .bw-hero-tag { right: 6px; top: 6px; font-size: 6.5px; padding: 2px 6px; }
+  .bw-shell.bw-shell.bw-route-lobby .bw-hero-dots { bottom: 5px; padding: 2px 5px; gap: 3px; }
+  .bw-shell.bw-shell.bw-route-lobby .bw-hero-dot { width: 11px; height: 3px; }
+  .bw-shell.bw-shell.bw-route-lobby .bw-hero-dot.active { width: 18px; }
+  .bw-shell.bw-shell.bw-route-lobby .bw-hero-brand-cta {
+    right: 8px;
+    bottom: 8px;
+    min-height: 28px;
+    padding: 0 9px;
+    gap: 3px;
+    font-size: 9px;
+  }
+  .bw-shell.bw-shell.bw-route-lobby .bw-hero-brand-cta .bw-svg { width: 11px; height: 11px; }
+
+  /* compact provider strip inside the grid mid slot */
+  .bw-shell.bw-shell.bw-route-lobby .bw-sec-providers { margin: 2px 2px 3px; gap: 6px; }
+  .bw-shell.bw-shell.bw-route-lobby .bw-sec-providers h2 { font-size: 12.5px; gap: 5px; }
+  .bw-shell.bw-shell.bw-route-lobby .bw-sec-providers h2::before { width: 3px; height: 12px; }
+  .bw-shell.bw-shell.bw-route-lobby .bw-sec-providers .bw-sec-ico { width: 22px; height: 22px; border-radius: 7px; }
+  .bw-shell.bw-shell.bw-route-lobby .bw-sec-providers .bw-sec-ico .bw-svg { width: 12px; height: 12px; }
+  .bw-shell.bw-shell.bw-route-lobby .bw-sec-providers .bw-count { font-size: 7.5px; padding: 1px 5px; }
+  .bw-shell.bw-shell.bw-route-lobby .bw-sec-providers .bw-sec-link { min-height: 22px; font-size: 10px; }
+  .bw-shell.bw-shell.bw-route-lobby .bw-providers.bw-prov-strip {
+    gap: 5px;
+    padding: 1px 2px 3px;
+    margin: 0 -2px 0;
+  }
+  .bw-shell.bw-shell.bw-route-lobby .bw-prov-strip .bw-prov {
+    flex-basis: 70px;
+    width: 70px;
+    min-width: 70px;
+    height: 64px;
+    padding: 5px 3px 4px;
+    gap: 3px;
+    border-radius: 12px;
+  }
+  .bw-shell.bw-shell.bw-route-lobby .bw-prov-strip .bw-prov-ico,
+  .bw-shell.bw-shell.bw-route-lobby .bw-prov-strip .bw-prov-ico.is-wide {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+  }
+  .bw-shell.bw-shell.bw-route-lobby .bw-prov-strip .bw-prov-logo,
+  .bw-shell.bw-shell.bw-route-lobby .bw-prov-strip .bw-prov-ico.is-wide .bw-prov-logo { padding: 4px 3px; }
+  .bw-shell.bw-shell.bw-route-lobby .bw-prov-strip .bw-prov b { font-size: 9px; }
+}
+
+/* narrow phones: keep the compact stack even tighter */
+@media (max-width: 359px) {
+  .bw-shell.bw-shell.bw-route-lobby .bw-hero { height: 158px; }
+  .bw-shell.bw-shell.bw-route-lobby .bw-welcome-meta > span:first-child { display: none; }
+  .bw-shell.bw-shell.bw-route-lobby .bw-welcome-meta > i { display: none; }
+  .bw-shell.bw-shell.bw-route-lobby .bw-rail-compact .bw-rail .bw-card { border-radius: 8px; }
+}
+
+/* desktop: chips stay slim but a touch larger */
+@media (min-width: 900px) {
+  .bw-shell.bw-shell.bw-route-lobby .bw-tile { height: 40px; min-height: 40px; padding: 0 11px 0 9px; gap: 6px; }
+  .bw-shell.bw-shell.bw-route-lobby .bw-tile-label { font-size: 11px; }
+  .bw-shell.bw-shell.bw-route-lobby .bw-tile-ico .bw-svg { width: 15px; height: 15px; }
+  .bw-shell.bw-shell.bw-route-lobby .bw-tile-count { font-size: 8px; }
+  .bw-shell.bw-shell.bw-route-lobby .bw-rail-sec.bw-rail-compact { margin-top: 8px; }
+  .bw-shell.bw-shell.bw-route-lobby .bw-rail-compact .bw-rail-ico { width: 26px; height: 26px; border-radius: 8px; }
+  .bw-shell.bw-shell.bw-route-lobby .bw-rail-compact .bw-rail-ico .bw-svg { width: 14px; height: 14px; }
+  .bw-shell.bw-shell.bw-route-lobby .bw-rail-compact .bw-rail-title h2 { font-size: 14px; }
+  .bw-shell.bw-shell.bw-route-lobby .bw-rail-compact .bw-rail-link { font-size: 11px; min-height: 24px; }
+  .bw-shell.bw-shell.bw-route-lobby .bw-sec-games { margin-top: 10px; }
+  .bw-shell.bw-shell.bw-route-lobby .bw-sec-games h2 { font-size: 16px; }
+  .bw-shell.bw-shell.bw-route-lobby .bw-vip-chip-lobby { min-height: 56px; padding: 8px 12px; }
+  .bw-shell.bw-shell.bw-route-lobby .bw-vip-chip-lobby .bw-vip-chip-kicker { display: inline-flex; }
+  .bw-shell.bw-shell.bw-route-lobby .bw-vip-chip-lobby .bw-vip-chip-ico { width: 38px; height: 38px; font-size: 19px; border-radius: 12px; }
+  .bw-shell.bw-shell.bw-route-lobby .bw-vip-chip-lobby .bw-vip-chip-main b { font-size: 14px; }
+  .bw-shell.bw-shell.bw-route-lobby .bw-vip-chip-lobby .bw-vip-chip-main small { font-size: 9px; }
+  .bw-shell.bw-shell.bw-route-lobby .bw-vip-chip-lobby .bw-vip-chip-go { min-width: 50px; padding: 6px 8px; font-size: 9.5px; }
+}
+
+/* keep the favourite heart pinned to the card's top-right even when the
+   provider ribbon is hidden on compact cards (prevents HOT flag overlap) */
+.bw-shell.bw-shell .bw-card-top .bw-heart { margin-left: auto; }

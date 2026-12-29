@@ -470,19 +470,17 @@ function buildHeroSlides(allGames, brand) {
   return [...brandSlides, ...slides];
 }
 
-function railSection(ctx, { id, icon, title, subtitle, count, linkHtml, games, emptyText, emptyIcon = 'gamepad' }) {
+function railSection(ctx, { id, icon, title, count, linkHtml, games }) {
   const { esc, fmtNum } = ctx;
-  return `<section class="bw-rail-sec" id="${esc(id)}">
+  return `<section class="bw-rail-sec bw-rail-compact" id="${esc(id)}">
     <div class="bw-rail-head">
       <div class="bw-rail-title">
         <span class="bw-rail-ico" aria-hidden="true">${bwIcon(icon)}</span>
-        <div><h2>${esc(title)} <span class="bw-rail-count">${fmtNum(count)}</span></h2><p>${esc(subtitle)}</p></div>
+        <h2>${esc(title)} <span class="bw-rail-count">${fmtNum(count)}</span></h2>
       </div>
       ${linkHtml || ''}
     </div>
-    ${games.length
-      ? `<div class="bw-rail" role="list">${games.map((g) => bwCard(ctx, g)).join('')}</div>`
-      : `<div class="bw-rail bw-rail-empty"><div class="bw-rail-empty-card"><span class="bw-rail-empty-card-ico">${bwIcon(emptyIcon)}</span><b>${esc(emptyText || 'No games yet')}</b><small>Tap any game card to play and it will appear here.</small></div></div>`}
+    <div class="bw-rail" role="list">${games.map((g) => bwCard(ctx, g)).join('')}</div>
   </section>`;
 }
 
@@ -619,9 +617,9 @@ export async function renderHomeLobby(ctx, opts = {}) {
   const tilesHtml = `<div class="bw-cats" role="tablist" aria-label="Game categories">
     ${TILE_DEFS.map((t) => `<button class="bw-tile tone-${t.tone} ${tileActive(t) ? 'active' : ''}" type="button" role="tab" aria-selected="${tileActive(t)}"
         data-bw-tile="1" ${t.view ? `data-view="${t.view}"` : `data-cat="${t.cat}"`}>
-      <span class="bw-tile-count">${fmtNum(tileCount(t))}</span>
       <span class="bw-tile-ico" aria-hidden="true">${bwIcon(t.icon)}</span>
       <span class="bw-tile-label">${esc(t.label)}</span>
+      <span class="bw-tile-count">${fmtNum(tileCount(t))}</span>
     </button>`).join('')}
   </div>`;
 
@@ -666,7 +664,7 @@ export async function renderHomeLobby(ctx, opts = {}) {
   const showSections = view === 'all' && !q && prov === 'all' && (!lobby.category || lobby.category === 'all') && !group;
   const providerNames = data.providers || providers.map((p) => p.name);
 
-  /* premium horizontal rails on the default lobby view */
+  /* compact lobby rails — one slim horizontal row (plus recent only when non-empty) */
   let railsHtml = '';
   if (showSections) {
     const byId = new Map(allGames.map((g) => [g.id, g]));
@@ -675,57 +673,40 @@ export async function renderHomeLobby(ctx, opts = {}) {
       return sa ? [sa, ...list.filter((g) => g !== sa)] : list;
     };
     const popularAll = superFirst(allGames.filter((g) => g.popular));
-    const provKey = (g) => String(g.provider || '').toLowerCase();
-    const jiliAll = allGames.filter((g) => provKey(g).includes('jili'));
-    const pgAll = allGames.filter((g) => provKey(g).includes('pgsoft') || provKey(g).includes('pg soft') || provKey(g).includes('pocket'));
-    const ppAll = allGames.filter((g) => provKey(g).includes('pragmatic'));
-    const liveCrashAll = allGames.filter((g) => g.category === 'live' || g.category === 'crash');
     const recentGames = recentIds.map((id) => byId.get(id)).filter(Boolean);
     const seeAll = (attrs, label = `See all ${bwIcon('chevron')}`) => `<button class="bw-rail-link" type="button" ${attrs}>${label}</button>`;
-    railsHtml = [
+    const rails = [
       railSection(ctx, {
-        id: 'railPopular', icon: 'flame', title: 'Popular', subtitle: 'Super Ace leads the hottest picks right now',
-        count: popularAll.length, games: popularAll.slice(0, 18),
+        id: 'railPopular', icon: 'flame', title: 'Popular',
+        count: popularAll.length || allGames.length,
+        games: (popularAll.length ? popularAll : allGames).slice(0, 12),
         linkHtml: seeAll('data-bw-tile="1" data-view="popular" data-scroll="0"'),
       }),
-      railSection(ctx, {
-        id: 'railJili', icon: 'target', title: 'JILI Games', subtitle: 'Arcade-style slots, fishing & big-win favourites',
-        count: jiliAll.length, games: jiliAll.slice(0, 16),
-        linkHtml: `<a class="bw-rail-link" href="#/provider/jili">See all ${bwIcon('chevron')}</a>`,
-        emptyText: 'No JILI games in this catalog', emptyIcon: 'target',
-      }),
-      railSection(ctx, {
-        id: 'railPg', icon: 'sparkles', title: 'PGSoft', subtitle: 'Pocket Games Soft — cinematic slot adventures',
-        count: pgAll.length, games: pgAll.slice(0, 16),
-        linkHtml: `<a class="bw-rail-link" href="#/provider/pgsoft">See all ${bwIcon('chevron')}</a>`,
-        emptyText: 'No PGSoft games in this catalog', emptyIcon: 'sparkles',
-      }),
-      railSection(ctx, {
-        id: 'railPp', icon: 'gem', title: 'Pragmatic Play', subtitle: 'Gates of Olympus, Sweet Bonanza & megaways hits',
-        count: ppAll.length, games: ppAll.slice(0, 16),
-        linkHtml: `<a class="bw-rail-link" href="#/provider/pragmatic-play">See all ${bwIcon('chevron')}</a>`,
-        emptyText: 'No Pragmatic Play games in this catalog', emptyIcon: 'gem',
-      }),
-      railSection(ctx, {
-        id: 'railLiveCrash', icon: 'live', title: 'Live & Crash', subtitle: 'Live tables, game shows and crash multipliers',
-        count: liveCrashAll.length, games: liveCrashAll.slice(0, 16),
-        linkHtml: seeAll('data-bw-rail-group="livecrash"'),
-        emptyText: 'No live or crash games in this catalog', emptyIcon: 'live',
-      }),
-      railSection(ctx, {
-        id: 'railRecent', icon: 'clock', title: 'Recently Played', subtitle: 'Jump straight back into your last games',
-        count: recentGames.length, games: recentGames.slice(0, 12),
+    ];
+    if (recentGames.length) {
+      rails.push(railSection(ctx, {
+        id: 'railRecent', icon: 'clock', title: 'Recently Played',
+        count: recentGames.length,
+        games: recentGames.slice(0, 12),
         linkHtml: seeAll('data-bw-tile="1" data-view="recent" data-scroll="0"'),
-        emptyText: 'No recent games yet', emptyIcon: 'clock',
-      }),
-    ].join('');
+      }));
+    }
+    railsHtml = rails.join('');
   }
 
   /* all-games grid (capped for fast first paint, with Load more) */
   const limit = Math.max(60, Number(lobby.limit) || 96);
   const shownGames = games.slice(0, limit);
+  /* Default lobby: show the first 2 rows of games immediately, then the compact
+     provider strip + VIP progress card, then the rest of the grid. */
+  const splitAt = showSections ? Math.min(8, shownGames.length) : shownGames.length;
+  const firstGames = shownGames.slice(0, splitAt);
+  const restGames = shownGames.slice(splitAt);
+  const midHtml = showSections
+    ? `<div class="bw-grid-mid" id="bwLobbyMid">${provHtml}<div id="bwVipSlot"></div></div>`
+    : '';
   const gridHtml = games.length
-    ? `<div class="bw-grid" id="bwGrid">${shownGames.map((g) => bwCard(ctx, g)).join('')}</div>
+    ? `<div class="bw-grid" id="bwGrid">${firstGames.map((g) => bwCard(ctx, g)).join('')}${midHtml}${restGames.map((g) => bwCard(ctx, g)).join('')}</div>
        ${games.length > shownGames.length ? `<div class="bw-loadmore"><button class="bw-loadmore-btn" type="button" data-bw-more="1"><span>${bwIcon('chevronDown')} Load more games</span><small>Showing ${fmtNum(shownGames.length)} of ${fmtNum(games.length)}</small></button></div>` : ''}`
     : `<div class="bw-empty-view">
         <div class="big bw-empty-ico">${bwIcon(view === 'favourites' ? 'heart' : view === 'recent' ? 'clock' : 'search')}</div>
@@ -750,8 +731,8 @@ export async function renderHomeLobby(ctx, opts = {}) {
     ${marqueeHtml}
     ${heroHtml}
     ${tilesHtml}
-    ${provHtml}
     ${railsHtml}
+    ${showSections ? '' : provHtml}
     <div class="bw-sec bw-sec-games" id="bwGames">
       <h2><span class="bw-sec-ico" aria-hidden="true">${bwIcon(headIcon)}</span>${esc(headTitle)} <span class="bw-count">${fmtNum(games.length)} GAMES</span></h2>
       ${isFiltered ? `<button class="bw-sec-link" type="button" data-bw-tile="1" data-view="all" data-cat="all" data-scroll="0">সব গেম ${bwIcon('chevron')}</button>` : `<a class="bw-sec-link" href="#/promotions">${bwIcon('gift')} অফার দেখুন ${bwIcon('chevron')}</a>`}
