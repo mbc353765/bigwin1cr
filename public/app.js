@@ -461,17 +461,62 @@ async function renderProvider(slug) {
       }).join('')}
     </div>
 
-    <div class="section-head"><h2><span class="sec-ico">${bwIcon('flame')}</span>Popular <span class="count">জনপ্রিয় ${esc(p.name)} গেম</span></h2><span class="muted small">অ্যাডমিন প্যানেল থেকে নিয়ন্ত্রিত</span></div>
-    ${popular.length ? `<div class="bw-grid" id="popularGrid">${popular.map(gameCard).join('')}</div>` : `<div class="empty-state"><div class="big">${bwIcon('flame')}</div><b>এই মুহূর্তে কোনো popular গেম নেই</b>অ্যাডমিন <span class="mono">Games → Popular</span> থেকে টগল করে যোগ করতে পারেন।</div>`}
+    <div class="bw-tools provider-tools">
+      <label class="bw-search provider-search">
+        <span aria-hidden="true">${bwIcon('search')}</span>
+        <input id="providerSearch" type="search" inputmode="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="এই প্রোভাইডারের গেম খুঁজুন…" aria-label="${esc(p.name)} প্রোভাইডারের গেম খুঁজুন" />
+        <button class="prov-search-clear hidden" id="providerSearchClear" type="button" aria-label="সার্চ ক্লিয়ার করুন">${bwIcon('close')}</button>
+      </label>
+    </div>
+    <div id="providerSections">
+      <div class="section-head"><h2><span class="sec-ico">${bwIcon('flame')}</span>Popular <span class="count">জনপ্রিয় ${esc(p.name)} গেম</span></h2><span class="muted small">অ্যাডমিন প্যানেল থেকে নিয়ন্ত্রিত</span></div>
+      ${popular.length ? `<div class="bw-grid" id="popularGrid">${popular.map(gameCard).join('')}</div>` : `<div class="empty-state"><div class="big">${bwIcon('flame')}</div><b>এই মুহূর্তে কোনো popular গেম নেই</b>অ্যাডমিন <span class="mono">Games → Popular</span> থেকে টগল করে যোগ করতে পারেন।</div>`}
 
-    <div class="section-head"><h2><span class="sec-ico">${bwIcon('gamepad')}</span>${isJili ? 'সব JILI গেম' : 'আরও গেম'} <span class="count">${rest.length} games</span></h2></div>
-    ${rest.length ? `<div class="bw-grid">${rest.map(gameCard).join('')}</div>` : `<div class="empty-state"><div class="big">${bwIcon('gamepad')}</div><b>${isJili ? 'সব JILI গেম ইতোমধ্যে Popular সেকশনে আছে' : 'কোনো গেম নেই'}</b></div>`}
+      <div class="section-head"><h2><span class="sec-ico">${bwIcon('gamepad')}</span>${isJili ? 'সব JILI গেম' : 'আরও গেম'} <span class="count">${rest.length} games</span></h2></div>
+      ${rest.length ? `<div class="bw-grid">${rest.map(gameCard).join('')}</div>` : `<div class="empty-state"><div class="big">${bwIcon('gamepad')}</div><b>${isJili ? 'সব JILI গেম ইতোমধ্যে Popular সেকশনে আছে' : 'কোনো গেম নেই'}</b></div>`}
+    </div>
 
     ${meta.demoMode === false
       ? `<div class="alert alert-demo mt-3"><span>${bwIcon('info')}</span><div><strong>Live catalog:</strong> ${esc(p.name)} পেজের গেম তালিকা ও Popular ফ্ল্যাগ Agsoft লাইভ ক্যাটালগ থেকে আসছে; disabled গেম প্লেয়ারদের কখনো দেখানো হয় না।</div></div>`
       : `<div class="alert alert-demo mt-3"><span>🧪</span><div><strong>Demo catalog:</strong> ${esc(p.name)} পেজের গেম তালিকা, Popular ফ্ল্যাগ ও ক্রম ডেমো ডেটাসেট থেকে আসছে। লাইভ মোডে প্রোভাইডার ও গেম তালিকা Agsoft <span class="mono">/game/v5/providers</span> ও <span class="mono">/game/v5/games</span> থেকে আসবে; disabled গেম প্লেয়ারদের কখনো দেখানো হয় না।</div></div>`}`;
   $('#app').innerHTML = shell('lobby', view);
   bindCards(homeCtx, $('#app'));
+
+  /* Provider search: instant client-side filter by name / Bangla name / code / category. */
+  const searchInput = $('#providerSearch');
+  const clearBtn = $('#providerSearchClear');
+  const sections = $('#providerSections');
+  const norm = (v) => String(v || '').toLowerCase().trim();
+  const haystack = new Map(games.map((g) => [g.id, [g.name, g.nameBn, g.code, g.category].map(norm).join(' ')]));
+  const renderSections = (rawQuery) => {
+    const q = norm(rawQuery);
+    clearBtn?.classList.toggle('hidden', !q);
+    if (!q) {
+      sections.innerHTML = `
+        <div class="section-head"><h2><span class="sec-ico">${bwIcon('flame')}</span>Popular <span class="count">জনপ্রিয় ${esc(p.name)} গেম</span></h2><span class="muted small">অ্যাডমিন প্যানেল থেকে নিয়ন্ত্রিত</span></div>
+        ${popular.length ? `<div class="bw-grid" id="popularGrid">${popular.map(gameCard).join('')}</div>` : `<div class="empty-state"><div class="big">${bwIcon('flame')}</div><b>এই মুহূর্তে কোনো popular গেম নেই</b>অ্যাডমিন <span class="mono">Games → Popular</span> থেকে টগল করে যোগ করতে পারেন।</div>`}
+        <div class="section-head"><h2><span class="sec-ico">${bwIcon('gamepad')}</span>${isJili ? 'সব JILI গেম' : 'আরও গেম'} <span class="count">${rest.length} games</span></h2></div>
+        ${rest.length ? `<div class="bw-grid">${rest.map(gameCard).join('')}</div>` : `<div class="empty-state"><div class="big">${bwIcon('gamepad')}</div><b>${isJili ? 'সব JILI গেম ইতোমধ্যে Popular সেকশনে আছে' : 'কোনো গেম নেই'}</b></div>`}`;
+      bindCards(homeCtx, sections);
+      return;
+    }
+    const matches = games.filter((g) => haystack.get(g.id).includes(q));
+    if (!matches.length) {
+      sections.innerHTML = `<div class="empty-state provider-empty">
+        <div class="big">${bwIcon('search')}</div>
+        <b>কোনো গেম পাওয়া যায়নি</b>
+        <p>“${esc(String(rawQuery).trim())}” নামে ${esc(p.name)}-এ কোনো গেম নেই। অন্য নাম বা কোড দিয়ে খুঁজে দেখুন।</p>
+        <button class="btn btn-ghost btn-sm" type="button" id="providerEmptyClear">সার্চ ক্লিয়ার করুন</button>
+      </div>`;
+      $('#providerEmptyClear')?.addEventListener('click', () => { searchInput.value = ''; renderSections(''); searchInput.focus(); });
+      return;
+    }
+    sections.innerHTML = `<div class="section-head"><h2><span class="sec-ico">${bwIcon('search')}</span>সার্চ ফলাফল <span class="count">${matches.length} games</span></h2><span class="muted small">“${esc(String(rawQuery).trim())}”</span></div>
+      <div class="bw-grid" id="providerSearchGrid">${matches.map(gameCard).join('')}</div>`;
+    bindCards(homeCtx, sections);
+  };
+  searchInput?.addEventListener('input', () => renderSections(searchInput.value));
+  clearBtn?.addEventListener('click', () => { searchInput.value = ''; renderSections(''); searchInput.focus(); });
 }
 
 /* ------------------------------ game launch view ------------------------------ */
