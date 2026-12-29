@@ -3610,3 +3610,125 @@
 .provider-empty p { margin: 6px 0 12px; font-size: 12px; color: #9aa3c0; line-height: 1.5; }
 .provider-search input:focus,
 .provider-search input:focus-visible { outline: none; box-shadow: none; }
+
+/* ============================================================
+   COMPACT LOBBY GRID — Agsoft / 7D7 style (mobile-first)
+   Smaller, tighter poster cards (300x405 native covers render at
+   ~80-90px on phones and ~150px on desktop, so they stay crisp/UHD).
+   ============================================================ */
+.bw-shell .bw-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+.bw-shell:not(.bw-profile-route) .bw-card {
+  border-radius: 10px;
+  box-shadow: 0 5px 12px rgba(0, 0, 0, 0.52), inset 0 0 0 1px rgba(255, 255, 255, 0.05);
+}
+.bw-shell:not(.bw-profile-route) .bw-card::before { padding: 1px; opacity: 0.34; }
+.bw-shell:not(.bw-profile-route) .bw-card:hover {
+  box-shadow: 0 10px 20px rgba(0, 0, 0, 0.62), 0 0 16px rgba(255, 180, 50, 0.24);
+}
+.bw-shell .bw-card-art {
+  object-fit: cover;
+  object-position: center;
+  filter: none;
+  transform: none;
+}
+.bw-shell .bw-card:hover .bw-card-art { filter: none; transform: scale(1.04); }
+.bw-shell:not(.bw-profile-route) .bw-card-shade {
+  background:
+    linear-gradient(180deg, rgba(4, 5, 12, 0) 0%, rgba(4, 5, 12, 0) 58%, rgba(4, 5, 12, 0.52) 80%, rgba(4, 5, 12, 0.92) 100%);
+}
+.bw-shell .bw-card-top { top: 3px; left: 3px; right: 3px; gap: 2px; }
+.bw-shell .bw-prov-ribbon { display: none; }
+.bw-shell .bw-heart {
+  width: 20px; height: 20px; font-size: 10px;
+  background: rgba(6, 7, 16, 0.42);
+  border-color: rgba(255, 255, 255, 0.22);
+  backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px);
+}
+.bw-shell .bw-heart::after { inset: -10px; }
+.bw-shell .bw-card-flag {
+  top: 3px; left: 3px;
+  font-size: 6px; padding: 1px 3px; border-radius: 4px; gap: 1px;
+  box-shadow: 0 1px 5px rgba(0, 0, 0, 0.45);
+}
+.bw-shell .bw-card-body { padding: 4px 4px 5px; }
+.bw-shell .bw-card-name {
+  font-size: 9px; line-height: 1.12; letter-spacing: 0;
+  -webkit-line-clamp: 2;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.95);
+}
+.bw-shell .bw-card-sub { display: none; }
+.bw-shell .bw-card-play { width: 30px; height: 30px; font-size: 11px; }
+.bw-shell .bw-fb-logo { width: 66%; max-width: 58px; }
+.bw-shell .bw-fb-emoji { font-size: 24px; }
+.bw-shell .bw-card.no-art .bw-fb-logo { width: 70%; max-width: 62px; }
+.bw-shell .bw-card.no-art .bw-card-fallback::after { font-size: 5.5px; bottom: 38px; letter-spacing: 0.14em; }
+.bw-shell .bw-rail { gap: 6px; padding: 1px 2px 7px; }
+.bw-shell .bw-rail .bw-card { width: calc((100% - 18px) / 4); min-width: 0; }
+.bw-shell .bw-rail-sec { margin-top: 12px; }
+.bw-shell .bw-rail-head { margin-bottom: 6px; gap: 6px; }
+.bw-shell .bw-rail-ico { width: 28px; height: 28px; border-radius: 9px; }
+.bw-shell .bw-rail-ico .bw-svg { width: 15px; height: 15px; }
+.bw-shell .bw-rail-title { gap: 6px; }
+.bw-shell .bw-rail-title h2 { font-size: 14px; }
+.bw-shell .bw-rail-count { font-size: 8px; padding: 1px 5px; }
+.bw-shell .bw-rail-title p { display: none; }
+.bw-shell .bw-rail-link { min-height: 28px; padding: 0 8px; font-size: 10px; }
+.bw-shell .bw-sec-games { margin-top: 12px; }
+.bw-shell .bw-sec-games h2 { font-size: 14.5px; }
+.bw-shell .bw-sec .bw-count { font-size: 9px; padding: 1px 6px; }
+@media (max-width: 359px) {
+  .bw-shell .bw-grid { gap: 5px; }
+  .bw-shell .bw-rail { gap: 5px; }
+  .bw-shell .bw-rail .bw-card { width: calc((100% - 15px) / 4); }
+  .bw-shell .bw-card-name { font-size: 8.5px; }
+}
+@media (min-width: 560px) {
+  .bw-shell .bw-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+  .bw-shell .bw-rail { gap: 8px; }
+  .bw-shell .bw-rail .bw-card { width: calc((100% - 32px) / 5); }
+  .bw-shell:not(.bw-profile-route) .bw-card { border-radius: 12px; }
+  .bw-shell .bw-prov-ribbon {
+    display: inline-flex; font-size: 6.5px; padding: 2px 5px;
+    max-width: calc(100% - 26px); border-radius: 4px 7px 7px 4px;
+  }
+  .bw-shell .bw-card-flag { top: 24px; left: 4px; font-size: 6.5px; padding: 1px 4px; }
+  .bw-shell .bw-card-top { top: 4px; left: 4px; right: 4px; }
+  .bw-shell .bw-heart { width: 24px; height: 24px; font-size: 11px; }
+  .bw-shell .bw-card-body { padding: 5px 6px 6px; }
+  .bw-shell .bw-card-name { font-size: 10px; }
+  .bw-shell .bw-card-sub { display: none; }
+  .bw-shell .bw-rail-title p { display: block; font-size: 10px; }
+}
+@media (min-width: 900px) {
+  .bw-shell .bw-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; }
+  .bw-shell .bw-rail { gap: 10px; }
+  .bw-shell .bw-rail .bw-card { width: calc((100% - 50px) / 6); }
+  .bw-shell:not(.bw-profile-route) .bw-card { border-radius: 14px; }
+  .bw-shell .bw-card-name { font-size: 11.5px; }
+  .bw-shell .bw-card-sub { display: flex; font-size: 8px; margin-top: 2px; }
+  .bw-shell .bw-prov-ribbon { font-size: 7px; padding: 2px 6px; }
+  .bw-shell .bw-card-flag { font-size: 7px; top: 28px; }
+  .bw-shell .bw-heart { width: 28px; height: 28px; font-size: 13px; }
+  .bw-shell .bw-card-body { padding: 6px 7px 8px; }
+  .bw-shell .bw-rail-sec { margin-top: 18px; }
+  .bw-shell .bw-rail-head { margin-bottom: 8px; }
+  .bw-shell .bw-rail-ico { width: 36px; height: 36px; border-radius: 12px; }
+  .bw-shell .bw-rail-ico .bw-svg { width: 18px; height: 18px; }
+  .bw-shell .bw-rail-title h2 { font-size: 18px; }
+  .bw-shell .bw-rail-title p { font-size: 11.5px; }
+  .bw-shell .bw-rail-link { min-height: 36px; padding: 0 12px; font-size: 11.5px; }
+  .bw-shell .bw-sec-games { margin-top: 18px; }
+  .bw-shell .bw-sec-games h2 { font-size: 18px; }
+  .bw-shell .bw-fb-logo { max-width: 78px; }
+  .bw-shell .bw-fb-emoji { font-size: 30px; }
+  .bw-shell .bw-card.no-art .bw-fb-logo { max-width: 92px; }
+  .bw-shell .bw-card.no-art .bw-card-fallback::after { font-size: 6.5px; bottom: 46px; }
+}
+@media (min-width: 1200px) {
+  .bw-shell .bw-grid { grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 12px; }
+  .bw-shell .bw-rail { gap: 12px; }
+  .bw-shell .bw-rail .bw-card { width: calc((100% - 84px) / 8); }
+}
