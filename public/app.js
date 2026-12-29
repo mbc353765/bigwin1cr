@@ -1,7 +1,7 @@
 /* BigWin1CR — player-facing SPA (vanilla JS, hash router) */
 import { renderPayPage } from './pay.js?v=5';
 import { renderBonuses } from './bonuses.js?v=5';
-import { bwShell, bwCard, bindCards, renderHomeLobby, initHome, paintBalance, recordRecent, providerLogoCode, providerBrand, bwIcon } from './home.js?v=7';
+import { bwShell, bwCard, bindCards, renderHomeLobby, initHome, paintBalance, recordRecent, providerLogoCode, providerBrand, bwIcon } from './home.js?v=8';
 import { renderVipPage, initVipBadge, refreshVipBadge } from './vip.js?v=5';
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -502,8 +502,8 @@ async function renderGame(id) {
       <aside class="col">
         <div class="card tight">
           <div class="row" style="gap:14px">
-            <div style="width:74px;height:74px;border-radius:16px;overflow:hidden;flex:none;position:relative">
-              ${g.image ? `<img src="${esc(g.image)}" alt="" style="width:100%;height:100%;object-fit:cover" onerror="this.remove()" />` : ''}
+            <div style="width:76px;height:102px;border-radius:14px;overflow:hidden;flex:none;position:relative;background:#0d1122;border:1px solid rgba(255,201,74,.45);box-shadow:0 8px 18px rgba(0,0,0,.45)">
+              ${g.image ? `<img src="${esc(g.image)}" alt="" style="width:100%;height:100%;object-fit:cover;object-position:center;image-rendering:auto" onerror="this.remove()" />` : ''}
               <div class="fallback" style="--g1:${esc(g.gradient?.[0] || '#7c5cff')};--g2:${esc(g.gradient?.[1] || '#1e1b4b')};font-size:34px"><span>${esc(g.icon)}</span></div>
             </div>
             <div>
@@ -1137,7 +1137,7 @@ async function renderProfile() {
   const levelCode = String(vipPlayer?.levelCode || '').trim();
   const tierLabel = levelCode ? `VIP${levelCode.replace(/^V/i, '')}` : (/^vip/i.test(String(p.tier || '')) ? p.tier : `VIP ${p.tier || 'Member'}`);
   const balText = Number(p.balance || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  const ribbonLabel = 'Sign In';
+  const ribbonLabel = 'Member';
 
   const items = [
     { label: 'My Rewards', icon: 'rewards', sheet: 'rewards', badge: rewardsCount },
@@ -1189,13 +1189,16 @@ async function renderProfile() {
           </div>
           <div class="pf-card-bottom">
             <div class="pf-balance-row">
-              <div class="pf-balance"><span class="pf-cur">৳</span><span id="pfBalanceAmt">${balText}</span></div>
+              <div class="pf-balance-wrap">
+                <span class="pf-balance-cap">Total Balance</span>
+                <div class="pf-balance"><span class="pf-cur">৳</span><span id="pfBalanceAmt">${balText}</span></div>
+              </div>
               <button class="pf-refresh" id="pfRefresh" type="button" aria-label="Refresh balance">${pfSvg('refresh')}</button>
             </div>
             <div class="pf-actions">
-              <a class="pf-act pf-act-primary" href="#/deposit">Deposit</a>
-              <a class="pf-act" href="#/withdraw">Withdrawal</a>
-              <button class="pf-act" type="button" data-pf-sheet="bank">Bank Account</button>
+              <a class="pf-act pf-act-primary" href="#/deposit">${pfSvg('dep')}<span>Deposit</span></a>
+              <a class="pf-act" href="#/withdraw">${pfSvg('wd')}<span>Withdrawal</span></a>
+              <button class="pf-act" type="button" data-pf-sheet="bank">${pfSvg('account')}<span>Bank Account</span></button>
             </div>
           </div>
         </div>

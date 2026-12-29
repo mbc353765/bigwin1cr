@@ -79,6 +79,28 @@ export function parseZip(buf) {
   return entries;
 }
 
+/** Read pixel dimensions from a WebP buffer (VP8X / VP8 / VP8L headers, zero-dependency). */
+export function webpDimensions(buf) {
+  if (!Buffer.isBuffer(buf) || buf.length < 30) return null;
+  if (buf.toString('ascii', 0, 4) !== 'RIFF' || buf.toString('ascii', 8, 12) !== 'WEBP') return null;
+  const fourcc = buf.toString('ascii', 12, 16);
+  if (fourcc === 'VP8X') {
+    return { w: 1 + buf.readUIntLE(24, 3), h: 1 + buf.readUIntLE(27, 3) };
+  }
+  if (fourcc === 'VP8 ') {
+    if (buf[23] !== 0x9d || buf[24] !== 0x01 || buf[25] !== 0x2a) return null;
+    return { w: buf.readUInt16LE(26) & 0x3fff, h: buf.readUInt16LE(28) & 0x3fff };
+  }
+  if (fourcc === 'VP8L') {
+    if (buf[20] !== 0x2f) return null;
+    const b1 = buf[21], b2 = buf[22], b3 = buf[23], b4 = buf[24];
+    return { w: 1 + (((b2 & 0x3f) << 8) | b1), h: 1 + (((b4 & 0x0f) << 10) | (b3 << 2) | ((b2 & 0xc0) >> 6)) };
+  }
+  return null;
+}
+
+const normName = (name) => String(name || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+
 function normalizeCode(code) {
   if (typeof code !== 'string' && typeof code !== 'number') return null;
   let c = String(code).trim();
@@ -115,6 +137,49 @@ export function createCoverStore(zipPath = DEFAULT_ZIP) {
     console.warn(`[covers] warning: could not load ${path.basename(String(zipPath))}: ${err.message} — using fallback game art`);
   }
 
+  /* Small covers (<240px wide) look blurry when scaled up. If another catalog entry
+     shares the same game name and ships a larger cover, alias to that larger artwork. */
+  const aliases = new Map();
+  const dimCache = new Map();
+  function sizeOf(key) {
+    if (dimCache.has(key)) return dimCache.get(key);
+    const raw = readEntry(key);
+    const dim = raw ? webpDimensions(raw) : null;
+    dimCache.set(key, dim);
+    return dim;
+  }
+  function buildAliases() {
+    try {
+      const catalogPath = path.join(path.dirname(fileURLToPath(import.meta.url)), 'ag-catalog.json');
+      if (!fs.existsSync(catalogPath)) return;
+      const catalog = JSON.parse(fs.readFileSync(catalogPath, 'utf8'));
+      const byName = new Map();
+      for (const g of Array.isArray(catalog) ? catalog : []) {
+        const c = normalizeCode(g && g.code);
+        if (!c || !entries.has(c + '.webp')) continue;
+        const key = normName(g.name);
+        if (!key) continue;
+        if (!byName.has(key)) byName.set(key, []);
+        byName.get(key).push(c);
+      }
+      for (const [name, codes] of byName) {
+        let best = null, bestW = 0;
+        for (const c of codes) {
+          const d = sizeOf(c + '.webp');
+          if (d && d.w > bestW) { bestW = d.w; best = c; }
+        }
+        if (!best || bestW < 260) continue;
+        for (const c of codes) {
+          const d = sizeOf(c + '.webp');
+          if (d && d.w < 240 && c !== best) aliases.set(c, best);
+        }
+      }
+      if (aliases.size) console.log(`[covers] ${aliases.size} low-res covers aliased to larger same-title artwork`);
+    } catch (err) {
+      console.warn(`[covers] alias scan skipped: ${err.message}`);
+    }
+  }
+
   function readEntry(key) {
     if (!buffer) return null;
     const entry = entries.get(key);
@@ -129,14 +194,33 @@ export function createCoverStore(zipPath = DEFAULT_ZIP) {
     return null;
   }
 
+  if (loaded) buildAliases();
+
   return {
     has(code) {
       const c = normalizeCode(code);
-      return Boolean(c && entries.has(c + '.webp'));
+      if (!c) return false;
+      if (entries.has(c + '.webp')) return true;
+      const a = aliases.get(c);
+      return Boolean(a && entries.has(a + '.webp'));
     },
     get(code) {
       const c = normalizeCode(code);
-      return c ? readEntry(c + '.webp') : null;
+      if (!c) return null;
+      const a = aliases.get(c);
+      return readEntry((a || c) + '.webp');
+    },
+    bestCode(code) {
+      const c = normalizeCode(code);
+      if (!c) return null;
+      const a = aliases.get(c);
+      if (a && entries.has(a + '.webp')) return a;
+      return entries.has(c + '.webp') ? c : null;
+    },
+    size(code) {
+      const c = normalizeCode(code);
+      if (!c) return null;
+      return sizeOf((aliases.get(c) || c) + '.webp');
     },
     hasProvider(code) {
       const c = normalizeCode(code);

@@ -60,8 +60,9 @@ function artFor(g) {
   const slug = artSlug(g);
   if (slug) return { webp: `/img/home/${slug}.webp`, png: `/img/home/${slug}.png` };
   if (g?.image) return { webp: g.image, png: g.image };
-  const cat = ['slots', 'fish', 'live', 'table', 'crash', 'arcade'].includes(g?.category) ? g.category : 'slots';
-  return { webp: `/img/cat-${cat}.jpg`, png: `/img/cat-${cat}.jpg` };
+  // No artwork at all: use the branded gradient poster tile (provider logo + game name)
+  // instead of a shared low-quality category stock image.
+  return { webp: null, png: null };
 }
 const providerClass = (name) => 'pb-' + String(name || '').toLowerCase().replace(/[^a-z0-9]/g, '');
 
@@ -874,10 +875,10 @@ function closeSheet() {
   if (root) root.innerHTML = '';
   document.documentElement.style.overflow = '';
 }
-function mountSheet(ctx, html) {
+function mountSheet(ctx, html, cls = '') {
   const root = document.getElementById('bwSheetRoot');
   if (!root) return null;
-  root.innerHTML = `<div class="bw-sheet-backdrop" data-bw-backdrop="1"><div class="bw-sheet" role="dialog" aria-modal="true">${html}</div></div>`;
+  root.innerHTML = `<div class="bw-sheet-backdrop" data-bw-backdrop="1"><div class="bw-sheet ${cls}" role="dialog" aria-modal="true">${html}</div></div>`;
   document.documentElement.style.overflow = 'hidden';
   const sheet = root.querySelector('.bw-sheet');
   const closeBtn = sheet?.querySelector('.bw-sheet-close');
@@ -923,42 +924,46 @@ export function openSheet(ctx, kind) {
   /* ---------- MENU ---------- */
   if (kind === 'menu') {
     const code = inviteCodeFor(state);
+    const currentHash = (location.hash || '#/lobby').split('?')[0];
+    const tierBn = { Bronze: 'ব্রোঞ্জ', Silver: 'সিলভার', Gold: 'গোল্ড', Platinum: 'প্ল্যাটিনাম', Diamond: 'ডায়মন্ড' };
+    const tierName = tierBn[u.tier] || u.tier || 'ব্রোঞ্জ';
     const menuGroups = [
-      { title: 'Games', items: [
-        { icon: 'gamepad', label: 'Lobby', href: '#/lobby' },
-        { icon: 'layers', label: 'Providers', attrs: 'data-bw-open="providers"' },
-        { icon: 'gift', label: 'Promotions', href: '#/promotions' },
-        { icon: 'ticket', label: 'Bonuses', href: '#/bonuses' },
+      { title: 'গেমস', acc: 'gold', items: [
+        { icon: 'gamepad', label: 'লবি', href: '#/lobby' },
+        { icon: 'layers', label: 'প্রোভাইডার', attrs: 'data-bw-open="providers"' },
+        { icon: 'gift', label: 'প্রোমোশন', href: '#/promotions' },
+        { icon: 'ticket', label: 'বোনাস', href: '#/bonuses' },
       ] },
-      { title: 'Wallet', items: [
-        { icon: 'deposit', label: 'Deposit', attrs: 'data-bw-open="deposit"' },
-        { icon: 'withdraw', label: 'Withdraw', href: '#/withdraw' },
-        { icon: 'wallet', label: 'Wallet', href: '#/wallet' },
-        { icon: 'transfer', label: 'Transfer', attrs: 'data-bw-open="transfer"' },
-        { icon: 'history', label: 'History', href: '#/history' },
-        { icon: 'receipt', label: 'Records', href: '#/records' },
+      { title: 'ওয়ালেট', acc: 'emerald', items: [
+        { icon: 'deposit', label: 'ডিপোজিট', attrs: 'data-bw-open="deposit"' },
+        { icon: 'withdraw', label: 'উইথড্র', href: '#/withdraw' },
+        { icon: 'wallet', label: 'ওয়ালেট', href: '#/wallet' },
+        { icon: 'transfer', label: 'ট্রান্সফার', attrs: 'data-bw-open="transfer"' },
+        { icon: 'history', label: 'হিস্ট্রি', href: '#/history' },
+        { icon: 'receipt', label: 'রেকর্ড', href: '#/records' },
       ] },
-      { title: 'Account', items: [
-        { icon: 'user', label: 'Profile', href: '#/profile' },
-        { icon: 'users', label: 'Agent / Invite', attrs: 'data-bw-open="agent"' },
+      { title: 'অ্যাকাউন্ট', acc: 'violet', items: [
+        { icon: 'user', label: 'প্রোফাইল', href: '#/profile' },
+        { icon: 'users', label: 'এজেন্ট / ইনভাইট', attrs: 'data-bw-open="agent"' },
       ] },
-      { title: 'Support', cls: 'bw-menu-group-support', items: [
-        { icon: 'headset', label: 'Support 24/7', attrs: 'data-bw-open="support"' },
+      { title: 'সাপোর্ট', acc: 'gold', cls: 'bw-menu-group-support', items: [
+        { icon: 'headset', label: 'সাপোর্ট ২৪/৭', attrs: 'data-bw-open="support"' },
       ] },
     ];
     const html = `
-      ${sheetHead('মেনু', 'Menu')}
+      ${sheetHead('মেনু', '', false)}
       <div class="bw-menu-user">
         <span class="avatar" style="background:${avatarBg(u.avatarHue ?? 220)}">${esc(initials(u.name))}</span>
-        <div><b>${esc(u.name || 'Player')}</b><small>@${esc(u.username || 'player')} · ${esc(u.tier || 'Bronze')} tier</small></div>
-        <div class="bw-menu-bal">${isHidden() ? '৳••••' : fmtMoney(u.balance)}</div>
+        <div class="bw-menu-user-txt"><b>${esc(u.name || 'Player')}</b><small>@${esc(u.username || 'player')} · ${esc(tierName)} টিয়ার</small></div>
+        <div class="bw-menu-bal"><small>ব্যালেন্স</small><b>${isHidden() ? '৳••••' : fmtMoney(u.balance)}</b></div>
       </div>
-      ${menuGroups.map((g) => `<div class="bw-menu-group ${g.cls || ''}">
-        <div class="bw-menu-group-head"><span>${g.title}</span><i></i></div>
+      ${menuGroups.map((g) => `<div class="bw-menu-group bw-menu-acc-${g.acc || 'gold'} ${g.cls || ''}">
+        <div class="bw-menu-group-head"><span class="bw-menu-group-dot" aria-hidden="true"></span><span>${g.title}</span><i></i></div>
         <div class="bw-menu-list">
           ${g.items.map((it) => {
             const tag = it.href ? 'a' : 'button';
-            return `<${tag} class="bw-menu-row" ${it.href ? `href="${it.href}"` : 'type="button"'} ${it.attrs || ''}>
+            const active = it.href && it.href === currentHash;
+            return `<${tag} class="bw-menu-row ${active ? 'is-active' : ''}" ${it.href ? `href="${it.href}"${active ? ' aria-current="page"' : ''}` : 'type="button"'} ${it.attrs || ''}>
               <span class="bw-menu-ico" aria-hidden="true">${bwIcon(it.icon)}</span>
               <span class="bw-menu-label">${it.label}</span>
               <span class="bw-menu-chev" aria-hidden="true">${bwIcon('chevron')}</span>
@@ -967,13 +972,13 @@ export function openSheet(ctx, kind) {
         </div>
       </div>`).join('')}
       <div class="bw-invite-card">
-        <h4>${bwIcon('users')} বন্ধুদের ইনভাইট করুন <span class="bw-chip-soft">DEMO</span></h4>
+        <h4>${bwIcon('users')} বন্ধুদের ইনভাইট করুন <span class="bw-chip-soft">ডেমো</span></h4>
         <p>আপনার ইনভাইট কোড শেয়ার করুন — রেফারেল রিওয়ার্ড ডেমোতে প্রদর্শনীর জন্য।</p>
         <div class="bw-invite-code"><code>${esc(code)}</code><button class="bw-copy-btn" type="button" data-bw-copy="${esc(code)}">${bwIcon('copy')} কপি</button></div>
       </div>
-      <div class="bw-menu-list"><button class="bw-menu-row bw-menu-logout danger" type="button" data-bw-logout="1"><span class="bw-menu-ico" aria-hidden="true">${bwIcon('logout')}</span><span class="bw-menu-label">লগআউট / Logout</span><small>${esc(u.username || '')}</small></button></div>
+      <div class="bw-menu-list bw-menu-list-logout"><button class="bw-menu-row bw-menu-logout danger" type="button" data-bw-logout="1"><span class="bw-menu-ico" aria-hidden="true">${bwIcon('logout')}</span><span class="bw-menu-label">লগআউট</span><small>${esc(u.username || '')}</small></button></div>
     `;
-    mountSheet(ctx, html);
+    mountSheet(ctx, html, 'bw-sheet-menu');
     return;
   }
 

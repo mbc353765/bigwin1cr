@@ -285,7 +285,8 @@ function publicGameImage(g) {
 function gamePublic(g) {
   const providerImage = publicGameImage(g);
   // Any game whose code has a bundled Agsoft cover uses that real cover (live and demo catalog).
-  const coverImage = g.code && covers.has(g.code) ? '/img/ag/' + g.code + '.webp' : null;
+  const coverCode = g.code ? covers.bestCode(g.code) : null;
+  const coverImage = coverCode ? '/img/ag/' + coverCode + '.webp' : null;
   // Admin-edited local artwork wins over the catalog cover; otherwise prefer the bundled cover.
   const adminLocalImage = providerImage && providerImage.startsWith('/img/') && !providerImage.startsWith('/img/ag/') ? providerImage : null;
   return {
