@@ -4835,3 +4835,394 @@
 @media (prefers-reduced-motion: reduce) {
   .bw-shell.bw-shell.bw-route-lobby::before { opacity: 0.55; }
 }
+
+/* ============================================================
+   JEWEL ACCENT LAYER — tasteful emerald / violet / rose /
+   sapphire accents over the golden + white premium frame.
+   Gold + ivory stay dominant; colour is used only on icons,
+   badges, section accents, tiles, VIP chip, marquee and rails.
+   ============================================================ */
+.bw-shell.bw-shell.bw-route-lobby {
+  --acc-emerald: #0f8f6a;
+  --acc-emerald-deep: #0a6b50;
+  --acc-emerald-rgb: 15, 143, 106;
+  --acc-violet: #6d4aff;
+  --acc-violet-deep: #4b2bbd;
+  --acc-violet-rgb: 109, 74, 255;
+  --acc-rose: #e0446b;
+  --acc-rose-deep: #a92347;
+  --acc-rose-rgb: 224, 68, 107;
+  --acc-sapphire: #2f7df6;
+  --acc-sapphire-deep: #1d58bd;
+  --acc-sapphire-rgb: 47, 125, 246;
+  --acc-sky: #1e9fe0;
+  --acc-sky-deep: #0b6a99;
+  --acc-sky-rgb: 30, 159, 224;
+}
+
+/* subtle jewel-tinted light rays mixed into the golden backdrop */
+.bw-shell.bw-shell.bw-route-lobby::before {
+  background:
+    radial-gradient(520px 360px at 100% 4%, rgba(109, 74, 255, 0.07), transparent 70%),
+    radial-gradient(480px 340px at 0% 12%, rgba(15, 143, 106, 0.07), transparent 72%),
+    conic-gradient(from 196deg at 50% -8%, transparent 0deg, rgba(255, 214, 120, 0.26) 14deg, transparent 28deg, transparent 44deg, rgba(255, 224, 150, 0.2) 58deg, transparent 72deg, transparent 92deg, rgba(255, 214, 120, 0.18) 106deg, transparent 122deg, transparent 360deg);
+}
+
+/* ---------- top bar accents ---------- */
+.bw-shell.bw-shell.bw-route-lobby .bw-brand-text .bw-live-dot { color: var(--acc-emerald-deep); }
+.bw-shell.bw-shell.bw-route-lobby .bw-demo-chip {
+  color: var(--acc-violet-deep);
+  background: linear-gradient(180deg, #fbf8ff, #ece4ff);
+  border-color: rgba(109, 74, 255, 0.4);
+}
+.bw-shell.bw-shell.bw-route-lobby .bw-transfer-btn { color: var(--acc-sapphire-deep); }
+.bw-shell.bw-shell.bw-route-lobby .bw-transfer-btn:hover {
+  background: linear-gradient(160deg, #ffffff, #e8f1ff);
+  border-color: rgba(47, 125, 246, 0.5);
+}
+.bw-shell.bw-shell.bw-route-lobby .bw-vip-chip {
+  border-color: rgba(15, 143, 106, 0.42);
+  background: linear-gradient(150deg, #f6fffb, #d8f3e8);
+  color: var(--acc-emerald-deep);
+}
+.bw-shell.bw-shell.bw-route-lobby .bw-vip-chip-txt { color: var(--acc-emerald-deep); }
+
+/* ---------- bottom nav: subtle per-item icon tints (active stays gold) ---------- */
+.bw-shell.bw-shell.bw-route-lobby .bw-botnav-item:not(.active):nth-child(2) .bi { color: #d6335c; }
+.bw-shell.bw-shell.bw-route-lobby .bw-botnav-item:not(.active):nth-child(4) .bi { color: var(--acc-emerald); }
+.bw-shell.bw-shell.bw-route-lobby .bw-botnav-item:not(.active):nth-child(5) .bi { color: var(--acc-violet); }
+
+/* floating support 24/7 badge: emerald jewel */
+.bw-shell.bw-shell .bw-float-btn .bw-float-live {
+  color: var(--acc-emerald-deep);
+  background: linear-gradient(160deg, #f4fffb, #c9f3e3);
+  border-color: rgba(15, 143, 106, 0.45);
+}
+
+/* ---------- welcome ribbon: emerald VIP tier + balance accent ---------- */
+.bw-shell.bw-shell.bw-route-lobby .bw-welcome {
+  background:
+    radial-gradient(120% 160% at 0% 0%, rgba(255, 214, 120, 0.4), transparent 58%),
+    radial-gradient(90% 150% at 100% 0%, rgba(15, 143, 106, 0.14), transparent 62%),
+    linear-gradient(120deg, #ffffff 0%, #fffaf0 54%, #fdf2d9 100%);
+}
+.bw-shell.bw-shell.bw-route-lobby .bw-welcome-kicker { color: var(--acc-emerald-deep); }
+.bw-shell.bw-shell.bw-route-lobby .bw-welcome-kicker em { color: #c9962e; }
+.bw-shell.bw-shell.bw-route-lobby .bw-welcome-tier {
+  color: #fffaf0;
+  background: linear-gradient(95deg, #17a57c 0%, #0f8f6a 52%, #0a6b50 100%);
+  box-shadow: 0 2px 8px rgba(15, 143, 106, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.4);
+}
+.bw-shell.bw-shell.bw-route-lobby .bw-welcome-bal {
+  border-color: rgba(47, 125, 246, 0.32);
+  background: linear-gradient(180deg, #fbfdff, #eef5ff);
+  box-shadow: inset 0 1px 0 #ffffff, 0 4px 10px rgba(47, 125, 246, 0.12);
+}
+.bw-shell.bw-shell.bw-route-lobby .bw-welcome-bal small { color: #5a7bb0; }
+.bw-shell.bw-shell.bw-route-lobby .bw-welcome-bal b { color: #163a70; }
+
+/* ---------- marquee: emerald + violet glass ribbon ---------- */
+.bw-shell.bw-shell.bw-route-lobby .bw-marquee {
+  background:
+    radial-gradient(70% 170% at 0% 50%, rgba(15, 143, 106, 0.18), transparent 60%),
+    radial-gradient(62% 160% at 100% 50%, rgba(109, 74, 255, 0.12), transparent 64%),
+    linear-gradient(90deg, #fffdf7, #fbf5e7 70%, #fff9ec);
+  border-color: rgba(15, 143, 106, 0.28);
+}
+.bw-shell.bw-shell.bw-route-lobby .bw-marquee-ico {
+  color: #fffaf0;
+  background: radial-gradient(circle at 34% 26%, #7fe0bd, #0f8f6a 48%, #0a6b50 82%);
+  box-shadow: 0 0 12px rgba(15, 143, 106, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.55);
+}
+.bw-shell.bw-shell.bw-route-lobby .bw-marquee-inner span { color: #22473c; }
+.bw-shell.bw-shell.bw-route-lobby .bw-marquee-inner span em { color: var(--acc-violet-deep); }
+
+/* ---------- hero: emerald live tag, rose poster badge, jewel dot ---------- */
+.bw-shell.bw-shell.bw-route-lobby .bw-hero-tag {
+  background: linear-gradient(160deg, rgba(7, 44, 34, 0.88), rgba(4, 24, 19, 0.84));
+  border-color: rgba(46, 204, 150, 0.55);
+  color: #eafff5;
+}
+.bw-shell.bw-shell.bw-route-lobby .bw-hero-tag em {
+  color: #3a1e00;
+  background: linear-gradient(95deg, #fff0b8, #f0b62e);
+}
+.bw-shell.bw-shell.bw-route-lobby .bw-hero-poster-badge {
+  color: #ffffff;
+  background: linear-gradient(95deg, #e0446b 0%, #c9234f 58%, #a92347 100%);
+  border: 1px solid rgba(255, 220, 230, 0.65);
+  box-shadow: 0 3px 10px rgba(120, 15, 45, 0.42), 0 0 14px rgba(224, 68, 107, 0.34);
+}
+.bw-shell.bw-shell.bw-route-lobby .bw-hero-dot.active {
+  background: linear-gradient(90deg, #fff3c4, #ffc94a 44%, #e0446b 100%);
+  box-shadow: 0 0 10px rgba(224, 68, 107, 0.55);
+}
+.bw-shell.bw-shell.bw-route-lobby .bw-hero-cta .bw-btn-gold {
+  box-shadow: 0 8px 22px rgba(255, 150, 10, 0.5), 0 0 0 1px rgba(255, 238, 170, 0.6), 0 0 18px rgba(224, 68, 107, 0.22), inset 0 2px 2px rgba(255, 255, 255, 0.85), inset 0 -3px 6px rgba(130, 60, 0, 0.4);
+}
+.bw-shell.bw-shell.bw-route-lobby .bw-hero-cta .bw-btn-ghost { color: #eaf3ff; }
+
+/* ---------- category tiles: individual jewel tones on ivory glass ---------- */
+.bw-shell.bw-shell.bw-route-lobby .bw-tile.tone-hot { --ta: #e0446b; --tad: #a92347; --tar: 224, 68, 107; }
+.bw-shell.bw-shell.bw-route-lobby .bw-tile.tone-fav { --ta: #6d4aff; --tad: #4b2bbd; --tar: 109, 74, 255; }
+.bw-shell.bw-shell.bw-route-lobby .bw-tile.tone-recent { --ta: #2f7df6; --tad: #1d58bd; --tar: 47, 125, 246; }
+.bw-shell.bw-shell.bw-route-lobby .bw-tile.tone-slots { --ta: #d9a520; --tad: #8a5a00; --tar: 217, 165, 32; }
+.bw-shell.bw-shell.bw-route-lobby .bw-tile.tone-fish { --ta: #1e9fe0; --tad: #0b6a99; --tar: 30, 159, 224; }
+.bw-shell.bw-shell.bw-route-lobby .bw-tile.tone-live { --ta: #e0446b; --tad: #a92347; --tar: 224, 68, 107; }
+.bw-shell.bw-shell.bw-route-lobby .bw-tile.tone-table { --ta: #0f8f6a; --tad: #0a6b50; --tar: 15, 143, 106; }
+.bw-shell.bw-shell.bw-route-lobby .bw-tile.tone-crash { --ta: #f0653c; --tad: #b23a14; --tar: 240, 101, 60; }
+.bw-shell.bw-shell.bw-route-lobby .bw-tile.tone-arcade { --ta: #6d4aff; --tad: #4b2bbd; --tar: 109, 74, 255; }
+
+.bw-shell.bw-shell.bw-route-lobby .bw-tile {
+  border-color: color-mix(in srgb, var(--ta, #c9962e) 34%, rgba(201, 150, 46, 0.4));
+  background:
+    radial-gradient(90% 70% at 50% 6%, #ffffff 0%, rgba(255, 255, 255, 0) 62%),
+    radial-gradient(74% 56% at 50% 30%, rgba(var(--tar, 201, 150, 46), 0.16), transparent 72%),
+    linear-gradient(160deg, #fffdf8 0%, color-mix(in srgb, var(--ta, #c9962e) 7%, #fbf0d8) 58%, color-mix(in srgb, var(--ta, #c9962e) 15%, #f3e0b6) 100%);
+  box-shadow: 0 6px 16px rgba(130, 92, 24, 0.14), inset 0 1px 0 #ffffff, inset 0 -3px 0 rgba(var(--tar, 201, 150, 46), 0.2);
+}
+.bw-shell.bw-shell.bw-route-lobby .bw-tile-ico {
+  color: var(--tad, #b07a14);
+  filter: drop-shadow(0 1px 1px rgba(255, 255, 255, 0.85)) drop-shadow(0 2px 4px rgba(var(--tar, 201, 150, 46), 0.25));
+}
+.bw-shell.bw-shell.bw-route-lobby .bw-tile-count {
+  color: var(--tad, #4a3006);
+  background: linear-gradient(180deg, #ffffff, color-mix(in srgb, var(--ta, #d9a520) 20%, #fff7e2));
+  border: 1px solid color-mix(in srgb, var(--ta, #d9a520) 38%, rgba(255, 250, 230, 0.8));
+  box-shadow: 0 1px 4px rgba(var(--tar, 150, 105, 25), 0.22);
+}
+.bw-shell.bw-shell.bw-route-lobby .bw-tile.active {
+  border-color: color-mix(in srgb, var(--ta, #b8860b) 68%, #b8860b);
+  background:
+    radial-gradient(90% 70% at 50% 6%, #ffffff 0%, rgba(255, 255, 255, 0) 62%),
+    linear-gradient(160deg, #ffffff 0%, color-mix(in srgb, var(--ta, #d9a520) 22%, #fff7e0) 48%, color-mix(in srgb, var(--ta, #d9a520) 40%, #f7e2b8) 100%);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--ta, #c9962e) 36%, transparent), 0 8px 18px rgba(var(--tar, 180, 120, 20), 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+.bw-shell.bw-shell.bw-route-lobby .bw-tile.active .bw-tile-ico { color: var(--tad, #4a2c00); }
+.bw-shell.bw-shell.bw-route-lobby .bw-tile.active .bw-tile-label { color: #2a1d08; }
+
+/* ---------- section headers: sapphire providers, violet games ---------- */
+.bw-shell.bw-shell.bw-route-lobby .bw-sec-providers .bw-sec-ico {
+  background: linear-gradient(150deg, #ffffff 0%, #dceaff 45%, #9cc3ff 100%);
+  color: var(--acc-sapphire-deep);
+  border-color: rgba(47, 125, 246, 0.28);
+  box-shadow: 0 3px 8px rgba(47, 125, 246, 0.2), inset 0 1px 0 #ffffff;
+}
+.bw-shell.bw-shell.bw-route-lobby .bw-sec-providers .bw-count {
+  color: var(--acc-sapphire-deep);
+  background: linear-gradient(180deg, #fbfdff, #e8f1ff);
+  border-color: rgba(47, 125, 246, 0.34);
+}
+.bw-shell.bw-shell.bw-route-lobby .bw-sec-providers .bw-sec-link { color: var(--acc-sapphire-deep); }
+.bw-shell.bw-shell.bw-route-lobby .bw-sec-providers .bw-sec-link:hover { color: #123e8a; }
+.bw-shell.bw-shell.bw-route-lobby .bw-sec-games .bw-sec-ico {
+  background: linear-gradient(150deg, #ffffff 0%, #e6deff 45%, #b8a4ff 100%);
+  color: var(--acc-violet-deep);
+  border-color: rgba(109, 74, 255, 0.28);
+  box-shadow: 0 3px 8px rgba(109, 74, 255, 0.2), inset 0 1px 0 #ffffff;
+}
+.bw-shell.bw-shell.bw-route-lobby .bw-sec-games .bw-count {
+  color: var(--acc-violet-deep);
+  background: linear-gradient(180deg, #fdfbff, #eee8ff);
+  border-color: rgba(109, 74, 255, 0.34);
+}
+.bw-shell.bw-shell.bw-route-lobby .bw-sec-games .bw-sec-link { color: var(--acc-violet-deep); }
+.bw-shell.bw-shell.bw-route-lobby .bw-sec-games .bw-sec-link:hover { color: #35208f; }
+
+/* ---------- provider strip: sky-blue accents on golden-white glass ---------- */
+.bw-shell.bw-shell.bw-route-lobby .bw-prov {
+  border-color: color-mix(in srgb, rgba(47, 125, 246, 0.28) 55%, rgba(201, 150, 46, 0.36));
+}
+.bw-shell.bw-shell.bw-route-lobby .bw-prov::before {
+  background: radial-gradient(80% 60% at 50% 0%, rgba(47, 125, 246, 0.2), transparent 70%);
+  opacity: 0.7;
+}
+.bw-shell.bw-shell.bw-route-lobby .bw-prov:hover {
+  border-color: rgba(47, 125, 246, 0.55);
+  box-shadow: 0 10px 20px rgba(130, 92, 24, 0.2), 0 0 0 1px rgba(47, 125, 246, 0.55), 0 0 16px rgba(47, 125, 246, 0.16);
+}
+.bw-shell.bw-shell.bw-route-lobby .bw-prov small em { color: var(--acc-sapphire-deep); }
+.bw-shell.bw-shell.bw-route-lobby .bw-prov-arrow { color: var(--acc-sapphire); }
+.bw-shell.bw-shell.bw-route-lobby .bw-prov-ico {
+  border: 1px solid rgba(255, 255, 255, 0.72);
+  box-shadow: 0 4px 10px rgba(47, 125, 246, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+.bw-shell.bw-shell.bw-route-lobby .bw-prov-all .bw-prov-ico {
+  color: #fffaf0;
+  background: linear-gradient(150deg, #6fc4f5 0%, #2f7df6 48%, #1d58bd 100%);
+  border-color: rgba(255, 255, 255, 0.72);
+  box-shadow: 0 4px 10px rgba(47, 125, 246, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.5);
+}
+.bw-shell.bw-shell.bw-route-lobby .bw-prov-all .bw-prov-ico .bw-svg { color: #fffaf0; }
+
+/* ---------- rails: one harmonious accent per rail ---------- */
+.bw-shell.bw-shell.bw-route-lobby #railPopular { --acc: #e0446b; --accd: #a92347; --accr: 224, 68, 107; }
+.bw-shell.bw-shell.bw-route-lobby #railJili { --acc: #d9a520; --accd: #8a5a00; --accr: 217, 165, 32; }
+.bw-shell.bw-shell.bw-route-lobby #railPg { --acc: #6d4aff; --accd: #4b2bbd; --accr: 109, 74, 255; }
+.bw-shell.bw-shell.bw-route-lobby #railPp { --acc: #2f7df6; --accd: #1d58bd; --accr: 47, 125, 246; }
+.bw-shell.bw-shell.bw-route-lobby #railLiveCrash { --acc: #0f8f6a; --accd: #0a6b50; --accr: 15, 143, 106; }
+.bw-shell.bw-shell.bw-route-lobby #railRecent { --acc: #6d4aff; --accd: #4b2bbd; --accr: 109, 74, 255; }
+
+.bw-shell.bw-shell.bw-route-lobby .bw-rail-sec {
+  border-color: color-mix(in srgb, var(--acc, #c9962e) 28%, rgba(201, 150, 46, 0.3));
+  background:
+    radial-gradient(110% 100% at 0% 0%, rgba(var(--accr, 201, 150, 46), 0.1), transparent 56%),
+    linear-gradient(160deg, rgba(255, 255, 255, 0.94) 0%, rgba(255, 249, 236, 0.76) 48%, rgba(250, 238, 214, 0.64) 100%);
+  box-shadow: inset 0 2px 0 color-mix(in srgb, var(--acc, #c9962e) 62%, transparent), 0 8px 22px rgba(130, 92, 24, 0.1), inset 0 1px 0 #ffffff;
+}
+.bw-shell.bw-shell.bw-route-lobby .bw-rail-ico {
+  color: var(--accd, #5a3a08);
+  background: linear-gradient(150deg, #ffffff 0%, color-mix(in srgb, var(--acc, #d9a520) 18%, #fff) 44%, color-mix(in srgb, var(--acc, #d9a520) 52%, #fff) 100%);
+  border: 1px solid color-mix(in srgb, var(--acc, #c9962e) 34%, rgba(255, 255, 255, 0.8));
+  box-shadow: 0 4px 10px rgba(var(--accr, 150, 105, 25), 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+.bw-shell.bw-shell.bw-route-lobby .bw-rail-count {
+  color: var(--accd, #7a4a00);
+  background: linear-gradient(180deg, #ffffff, color-mix(in srgb, var(--acc, #d9a520) 18%, #fff7e2));
+  border: 1px solid color-mix(in srgb, var(--acc, #d9a520) 34%, transparent);
+}
+.bw-shell.bw-shell.bw-route-lobby .bw-rail-link {
+  color: var(--accd, #8a5a00);
+  background: color-mix(in srgb, var(--acc, #d9a520) 8%, transparent);
+  border-color: color-mix(in srgb, var(--acc, #d9a520) 30%, transparent);
+}
+.bw-shell.bw-shell.bw-route-lobby .bw-rail-link:hover {
+  color: #2a1d08;
+  background: color-mix(in srgb, var(--acc, #d9a520) 16%, #fff);
+}
+.bw-shell.bw-shell.bw-route-lobby .bw-rail-title h2 { color: #2a1d08; }
+
+/* ---------- card tags: rose hot, emerald new, violet top ---------- */
+.bw-shell.bw-shell.bw-route-lobby .bw-card-flag.flag-hot {
+  color: #ffffff;
+  background: linear-gradient(95deg, #e0446b 0%, #c9234f 100%);
+  border: 1px solid rgba(255, 220, 230, 0.55);
+  box-shadow: 0 1px 5px rgba(80, 10, 30, 0.4);
+}
+.bw-shell.bw-shell.bw-route-lobby .bw-card-flag.flag-new {
+  color: #ffffff;
+  background: linear-gradient(95deg, #17a57c 0%, #0a7a5a 100%);
+  border: 1px solid rgba(220, 255, 242, 0.55);
+  box-shadow: 0 1px 5px rgba(5, 55, 40, 0.4);
+}
+.bw-shell.bw-shell.bw-route-lobby .bw-card-flag.flag-top {
+  color: #ffffff;
+  background: linear-gradient(95deg, #6d4aff 0%, #4b2bbd 100%);
+  border: 1px solid rgba(230, 224, 255, 0.55);
+  box-shadow: 0 1px 5px rgba(30, 15, 80, 0.4);
+}
+.bw-shell.bw-shell.bw-route-lobby .bw-heart.on {
+  color: #fff;
+  background: linear-gradient(150deg, #f06a8c, #c9234f);
+  border-color: #ffc2d3;
+  box-shadow: 0 0 10px rgba(224, 68, 107, 0.65);
+}
+
+/* ---------- VIP lobby chip: emerald jewel with gold crown ---------- */
+.bw-shell.bw-shell.bw-route-lobby .bw-vip-chip-lobby {
+  background:
+    radial-gradient(120% 180% at 0% 0%, rgba(15, 143, 106, 0.18), transparent 58%),
+    radial-gradient(100% 160% at 100% 100%, rgba(255, 240, 205, 0.75), transparent 66%),
+    linear-gradient(125deg, #ffffff 0%, #f5fbf8 54%, #fdf0d4 100%);
+  border-color: rgba(15, 143, 106, 0.36);
+  box-shadow: 0 10px 24px rgba(15, 143, 106, 0.12), inset 0 1px 0 #ffffff;
+}
+.bw-shell.bw-shell.bw-route-lobby .bw-vip-chip-lobby::before {
+  background: linear-gradient(135deg, rgba(15, 143, 106, 0.85), rgba(255, 255, 255, 0.4) 34%, rgba(201, 150, 46, 0.55) 70%, rgba(255, 236, 180, 0.9));
+  opacity: 0.5;
+}
+.bw-shell.bw-shell.bw-route-lobby .bw-vip-chip-kicker { color: var(--acc-emerald-deep); }
+.bw-shell.bw-shell.bw-route-lobby .bw-vip-chip-kicker em {
+  color: #3a1e00;
+  background: linear-gradient(95deg, #fff0b8, #f0b62e);
+}
+.bw-shell.bw-shell.bw-route-lobby .bw-vip-chip-lobby .bw-vip-chip-ico {
+  background: linear-gradient(150deg, #f0fff8 0%, #7fe0bd 40%, #0f8f6a 100%);
+  border-color: rgba(255, 255, 255, 0.9);
+  box-shadow: 0 4px 12px rgba(15, 143, 106, 0.26), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+.bw-shell.bw-shell.bw-route-lobby .bw-vip-chip-progress {
+  background: rgba(15, 143, 106, 0.16);
+  box-shadow: inset 0 1px 2px rgba(10, 80, 60, 0.2);
+}
+.bw-shell.bw-shell.bw-route-lobby .bw-vip-chip-progress i {
+  background: linear-gradient(90deg, #0a6b50 0%, #2fbf94 42%, #0f8f6a 72%, #d9a520 100%);
+  box-shadow: 0 0 8px rgba(15, 143, 106, 0.4);
+}
+.bw-shell.bw-shell.bw-route-lobby .bw-vip-chip-lobby .bw-vip-chip-go {
+  color: #fffaf0;
+  background: linear-gradient(150deg, #17a57c 0%, #0f8f6a 48%, #0a6b50 100%);
+  border-color: rgba(255, 248, 220, 0.9);
+  box-shadow: 0 4px 12px rgba(15, 143, 106, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.5);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+}
+
+/* ---------- menu sheet: restore real emerald / violet / sapphire group accents ---------- */
+.bw-sheet-menu.bw-sheet-menu .bw-menu-user {
+  background:
+    radial-gradient(120% 120% at 100% 0%, rgba(255, 214, 120, 0.4), transparent 58%),
+    radial-gradient(90% 120% at 0% 100%, rgba(109, 74, 255, 0.1), transparent 62%),
+    linear-gradient(135deg, #ffffff 0%, #fff9ec 52%, #fdf0d2 100%);
+}
+.bw-sheet-menu.bw-sheet-menu .bw-menu-acc-emerald .bw-menu-group-head { color: var(--acc-emerald-deep); }
+.bw-sheet-menu.bw-sheet-menu .bw-menu-acc-emerald .bw-menu-group-dot {
+  background: linear-gradient(145deg, #7fe0bd, #0f8f6a);
+  box-shadow: 0 0 6px rgba(15, 143, 106, 0.5);
+}
+.bw-sheet-menu.bw-sheet-menu .bw-menu-acc-emerald .bw-menu-group-head i {
+  background: linear-gradient(90deg, rgba(15, 143, 106, 0.45), rgba(15, 143, 106, 0));
+}
+.bw-sheet-menu.bw-sheet-menu .bw-menu-acc-emerald .bw-menu-row .bw-menu-ico {
+  color: var(--acc-emerald-deep);
+  background: linear-gradient(150deg, #f4fffb 0%, #c9f3e3 58%, #9fe6cd 100%);
+  border-color: rgba(15, 143, 106, 0.32);
+}
+.bw-sheet-menu.bw-sheet-menu .bw-menu-acc-emerald .bw-menu-row:hover {
+  border-color: rgba(15, 143, 106, 0.45);
+  background: linear-gradient(160deg, #ffffff, #eefaf5);
+}
+.bw-sheet-menu.bw-sheet-menu .bw-menu-acc-violet .bw-menu-group-head { color: var(--acc-violet-deep); }
+.bw-sheet-menu.bw-sheet-menu .bw-menu-acc-violet .bw-menu-group-dot {
+  background: linear-gradient(145deg, #c4b5ff, #6d4aff);
+  box-shadow: 0 0 6px rgba(109, 74, 255, 0.5);
+}
+.bw-sheet-menu.bw-sheet-menu .bw-menu-acc-violet .bw-menu-group-head i {
+  background: linear-gradient(90deg, rgba(109, 74, 255, 0.45), rgba(109, 74, 255, 0));
+}
+.bw-sheet-menu.bw-sheet-menu .bw-menu-acc-violet .bw-menu-row .bw-menu-ico {
+  color: var(--acc-violet-deep);
+  background: linear-gradient(150deg, #fbf9ff 0%, #e6deff 58%, #cdbfff 100%);
+  border-color: rgba(109, 74, 255, 0.32);
+}
+.bw-sheet-menu.bw-sheet-menu .bw-menu-acc-violet .bw-menu-row:hover {
+  border-color: rgba(109, 74, 255, 0.45);
+  background: linear-gradient(160deg, #ffffff, #f4f0ff);
+}
+.bw-sheet-menu.bw-sheet-menu .bw-menu-group-support .bw-menu-group-head { color: var(--acc-sapphire-deep); }
+.bw-sheet-menu.bw-sheet-menu .bw-menu-group-support .bw-menu-group-dot {
+  background: linear-gradient(145deg, #9cc3ff, #2f7df6);
+  box-shadow: 0 0 6px rgba(47, 125, 246, 0.5);
+}
+.bw-sheet-menu.bw-sheet-menu .bw-menu-group-support .bw-menu-group-head i {
+  background: linear-gradient(90deg, rgba(47, 125, 246, 0.45), rgba(47, 125, 246, 0));
+}
+.bw-sheet-menu.bw-sheet-menu .bw-menu-group-support .bw-menu-row .bw-menu-ico {
+  color: var(--acc-sapphire-deep);
+  background: linear-gradient(150deg, #f7fbff 0%, #dceaff 58%, #bcd6ff 100%);
+  border-color: rgba(47, 125, 246, 0.32);
+}
+.bw-sheet-menu.bw-sheet-menu .bw-menu-group-support .bw-menu-row:hover {
+  border-color: rgba(47, 125, 246, 0.45);
+  background: linear-gradient(160deg, #ffffff, #eff6ff);
+}
+.bw-sheet-menu.bw-sheet-menu .bw-invite-card {
+  background:
+    radial-gradient(100% 120% at 100% 0%, rgba(109, 74, 255, 0.1), transparent 60%),
+    linear-gradient(135deg, #fff8e6, #fdf0d2 70%, #fffdf7);
+  border-color: rgba(109, 74, 255, 0.26);
+}
+
+/* provider sheet: sky accents on the ivory rows */
+.bw-sheet .bw-prov-sheet-row:hover { border-color: rgba(47, 125, 246, 0.45); }
+.bw-sheet .bw-prov-sheet-count em { color: var(--acc-sapphire-deep); }
+.bw-sheet .bw-prov-sheet-row .ch-arrow { color: var(--acc-sapphire); }
