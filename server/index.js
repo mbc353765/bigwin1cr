@@ -2320,6 +2320,323 @@ app.get('/api/admin/audit', requireAdmin, (req, res) => {
   res.json({ ok: true, data: { entries: rows.slice((pg - 1) * lim, pg * lim), total: rows.length, page: pg, limit: lim, pages: Math.ceil(rows.length / lim) || 1, actors, actions } });
 });
 
+/* --------------------------- Agsoft Control hub --------------------------- */
+
+function agsoftNumber(row, keys) {
+  if (!row || typeof row !== 'object') return null;
+  for (const k of keys) {
+    const v = row[k];
+    if (v === undefined || v === null || v === '') continue;
+    const n = Number(v);
+    if (Number.isFinite(n)) return n;
+  }
+  return null;
+}
+
+const RECORD_BET_KEYS = ['betAmount', 'betMoney', 'betGold', 'totalBet', 'stakeAmount', 'stake', 'bet'];
+const RECORD_WIN_KEYS = ['winAmount', 'winMoney', 'winGold', 'totalWin', 'payoutAmount', 'payout', 'win'];
+const CASH_AMOUNT_KEYS = ['amount', 'transactionAmount', 'changeAmount', 'cashAmount'];
+
+function summarizeAgsoftRecords(list) {
+  const rows = Array.isArray(list) ? list : [];
+  let bet = 0, win = 0, matchedBet = 0, matchedWin = 0;
+  for (const r of rows) {
+    const b = agsoftNumber(r, RECORD_BET_KEYS);
+    const w = agsoftNumber(r, RECORD_WIN_KEYS);
+    if (b !== null) { bet += b; matchedBet += 1; }
+    if (w !== null) { win += w; matchedWin += 1; }
+  }
+  const hasAmounts = matchedBet > 0 || matchedWin > 0;
+  return {
+    rows: rows.length,
+    hasAmounts,
+    totalBet: hasAmounts ? round2(bet) : null,
+    totalWin: hasAmounts ? round2(win) : null,
+    ggr: hasAmounts ? round2(bet - win) : null,
+  };
+}
+
+function summarizeAgsoftCash(list) {
+  const rows = Array.isArray(list) ? list : [];
+  let deposit = 0, withdraw = 0, depositCount = 0, withdrawCount = 0;
+  for (const r of rows) {
+    const amt = agsoftNumber(r, CASH_AMOUNT_KEYS);
+    if (amt === null) continue;
+    const type = String(r?.type ?? r?.transactionType ?? r?.changeType ?? r?.direction ?? '').toLowerCase();
+    const isWithdraw = /withdraw|out|debit|minus/.test(type);
+    const isDeposit = /deposit|in|credit|plus/.test(type);
+    if (isWithdraw) { withdraw += Math.abs(amt); withdrawCount += 1; }
+    else if (isDeposit) { deposit += Math.abs(amt); depositCount += 1; }
+  }
+  return {
+    rows: rows.length,
+    depositCount, withdrawCount,
+    totalDeposit: round2(deposit),
+    totalWithdraw: round2(withdraw),
+  };
+}
+
+function agsoftHubStatus() {
+  const cfg = agsoft.getConfig();
+  const s = store.getState();
+  const probe = liveProbeState();
+  return {
+    checkedAt: nowIso(),
+    mode: effectiveMode(),
+    demoMode: DEMO_MODE,
+    credentialsPresent: cfg.credentialsPresent,
+    node: s.settings.node,
+    nodeUrl: agsoft.nodeUrl(s.settings.node),
+    nodes: Object.values(agsoft.NODES).map((n) => ({ key: n.key, label: n.label, labelBn: n.labelBn, url: agsoft.nodeUrl(n.key) })),
+    provider: probe,
+    lastSync: s.lastSync || null,
+    adminUrl: cfg.adminUrl || 'https://pre-admin.agsoftgames.com',
+  };
+}
+
+function agsoftMerchantProfile() {
+  const cfg = agsoft.getConfig();
+  const s = store.getState();
+  return {
+    merchantName: cfg.merchantName,
+    merchantCodeMasked: agsoft.maskMerchantCode(cfg.merchantCode),
+    credentialsPresent: cfg.credentialsPresent,
+    feeRate: s.settings.feeRate,
+    walletMode: s.settings.walletMode,
+    currency: s.settings.currency || CURRENCY,
+    contentProcessingType: cfg.contentProcessingType,
+    adminUrl: cfg.adminUrl || 'https://pre-admin.agsoftgames.com',
+  };
+}
+
+function agsoftProviderBetLimits() {
+  const s = store.getState();
+  return (s.settings && s.settings.providerBetLimits && typeof s.settings.providerBetLimits === 'object') ? s.settings.providerBetLimits : {};
+}
+
+app.get('/api/admin/agsoft/overview', requireAdmin, (req, res) => {
+  const s = store.getState();
+  res.json({
+    ok: true,
+    data: {
+      status: agsoftHubStatus(),
+      merchant: agsoftMerchantProfile(),
+      providerBetLimits: agsoftProviderBetLimits(),
+      callbackUrls: callbackUrls(req),
+      callbackCount: (s.agsoftCallbacks || []).length,
+      processedCount: Object.keys(s.agsoftTxn || {}).length,
+      gamesTotal: s.games.length,
+      agsoftGamesTotal: s.games.filter((g) => g.source === 'agsoft').length,
+      lastProbe: liveProbeState(),
+    },
+  });
+});
+
+app.post('/api/admin/agsoft/probe', requireAdmin, async (req, res) => {
+  const probe = await agsoft.probeLive();
+  store.addAudit(req.adminRole === 'operator' ? 'operator' : 'admin', 'agsoft_control_probe',
+    `${probe.node} reachable=${probe.reachable} code=${probe.code} authVerified=${probe.authVerified}`);
+  store.save();
+  res.json({ ok: true, data: { probe, status: agsoftHubStatus() } });
+});
+
+app.get('/api/admin/agsoft/wallet', requireAdmin, async (req, res) => {
+  const cfg = agsoft.getConfig();
+  const s = store.getState();
+  const playerParam = String(req.query.playerId || '').trim();
+  // Live Agsoft cashBalance is keyed by playerId. Without one, try the merchant code as the
+  // wallet owner; if Agsoft rejects it we report that honestly instead of inventing a balance.
+  const target = playerParam || cfg.merchantCode || '';
+  const targetKind = playerParam ? 'player' : 'merchant';
+  if (!target) {
+    return res.json({ ok: true, data: { available: false, targetKind, target: '', error: 'missing_credentials', message: 'Agsoft credentials / player ID are not configured' } });
+  }
+  let result;
+  try {
+    result = await agsoft.cashBalance(target, s.settings.currency || CURRENCY);
+  } catch (err) {
+    result = { ok: false, live: false, error: 'request_failed', code: null, msg: err?.message || String(err), data: null };
+  }
+  const payload = {
+    available: Boolean(result && result.ok),
+    targetKind,
+    targetMasked: targetKind === 'merchant' ? agsoft.maskMerchantCode(target) : target,
+    checkedAt: nowIso(),
+    ok: Boolean(result && result.ok),
+    live: Boolean(result && result.live),
+    code: result?.code ?? null,
+    msg: result?.msg || result?.error || '',
+    data: result?.data ?? null,
+    node: result?.node || s.settings.node,
+  };
+  if (!payload.available) {
+    payload.error = result?.error || 'agsoft_cash_balance_unavailable';
+    payload.message = payload.msg || 'Agsoft did not return a wallet balance';
+  }
+  res.json({ ok: true, data: payload });
+});
+
+app.get('/api/admin/agsoft/records', requireAdmin, async (req, res) => {
+  const pageNum = Math.max(parseInt(req.query.pageNum, 10) || 1, 1);
+  const pageSize = Math.min(Math.max(parseInt(req.query.pageSize, 10) || 25, 1), 100);
+  const startTime = String(req.query.startTime || '').trim() || undefined;
+  const endTime = String(req.query.endTime || '').trim() || undefined;
+  const days = Math.min(Math.max(parseInt(req.query.days, 10) || 7, 1), 90);
+  const dash = computeDashboard({ days });
+  const local = {
+    days,
+    rounds: dash.totals.rounds,
+    totalBet: dash.totals.totalBet,
+    totalWin: dash.totals.totalWin,
+    ggr: dash.totals.ggr,
+    ngr: dash.totals.ngr,
+    fee: dash.totals.fee,
+    feeRate: dash.feeRate,
+    providers: dash.providers,
+    topGames: dash.topGames,
+  };
+  let result;
+  try {
+    result = await agsoft.listRecords({ pageNum, pageSize, startTime, endTime, sort: 'DESC' });
+  } catch (err) {
+    result = { ok: false, live: false, error: 'request_failed', code: null, msg: err?.message || String(err), data: null };
+  }
+  const parsed = agsoft.extractAgsoftList(result?.data);
+  const summary = summarizeAgsoftRecords(parsed.list);
+  res.json({
+    ok: true,
+    data: {
+      available: Boolean(result && result.ok),
+      code: result?.code ?? null,
+      msg: result?.msg || result?.error || '',
+      error: result && result.ok ? null : (result?.error || 'agsoft_records_unavailable'),
+      node: result?.node || store.getState().settings.node,
+      pageNum: parsed.pageNum ?? pageNum,
+      pageSize: parsed.pageSize ?? pageSize,
+      total: parsed.total,
+      records: parsed.list,
+      summary,
+      local,
+    },
+  });
+});
+
+app.get('/api/admin/agsoft/cash-transactions', requireAdmin, async (req, res) => {
+  const pageNum = Math.max(parseInt(req.query.pageNum, 10) || 1, 1);
+  const pageSize = Math.min(Math.max(parseInt(req.query.pageSize, 10) || 25, 1), 100);
+  const startTime = String(req.query.startTime || '').trim() || undefined;
+  const endTime = String(req.query.endTime || '').trim() || undefined;
+  let result;
+  try {
+    result = await agsoft.cashTransaction({ pageNum, pageSize, startTime, endTime, sort: 'DESC' });
+  } catch (err) {
+    result = { ok: false, live: false, error: 'request_failed', code: null, msg: err?.message || String(err), data: null };
+  }
+  const parsed = agsoft.extractAgsoftList(result?.data);
+  res.json({
+    ok: true,
+    data: {
+      available: Boolean(result && result.ok),
+      code: result?.code ?? null,
+      msg: result?.msg || result?.error || '',
+      error: result && result.ok ? null : (result?.error || 'agsoft_cash_transaction_unavailable'),
+      node: result?.node || store.getState().settings.node,
+      pageNum: parsed.pageNum ?? pageNum,
+      pageSize: parsed.pageSize ?? pageSize,
+      total: parsed.total,
+      transactions: parsed.list,
+      summary: summarizeAgsoftCash(parsed.list),
+    },
+  });
+});
+
+app.post('/api/admin/agsoft/force-logout', requireAdmin, async (req, res) => {
+  const playerId = String(req.body?.playerId || '').trim().slice(0, 80);
+  if (!playerId) return res.status(400).json({ ok: false, error: 'player_id_required', message: 'Player ID is required' });
+  let result;
+  try {
+    result = await agsoft.forceLogout(playerId);
+  } catch (err) {
+    result = { ok: false, live: false, error: 'request_failed', code: null, msg: err?.message || String(err), data: null };
+  }
+  store.addAudit(req.adminRole === 'operator' ? 'operator' : 'admin', 'agsoft_force_logout',
+    `${playerId} → ${result.ok ? 'ok' : (result.code || result.error || 'failed')}`);
+  store.save();
+  res.json({
+    ok: true,
+    data: {
+      playerId,
+      success: Boolean(result.ok),
+      live: Boolean(result.live),
+      code: result.code ?? null,
+      msg: result.msg || result.error || '',
+      node: result.node || store.getState().settings.node,
+      data: result.data ?? null,
+    },
+  });
+});
+
+app.get('/api/admin/agsoft/games', requireAdmin, (req, res) => {
+  const s = store.getState();
+  const q = String(req.query.search || '').trim().toLowerCase();
+  const provider = String(req.query.provider || 'all');
+  let games = s.games.filter((g) => g.source === 'agsoft').map((g) => gamePublic(g));
+  if (q) games = games.filter((g) => `${g.name} ${g.nameBn || ''} ${g.provider} ${g.code} ${g.category}`.toLowerCase().includes(q));
+  if (provider !== 'all') games = games.filter((g) => g.provider === provider);
+  games.sort((a, b) => a.sort - b.sort);
+  const providers = [...new Set(s.games.filter((g) => g.source === 'agsoft').map((g) => g.provider))].sort();
+  res.json({
+    ok: true,
+    data: {
+      games,
+      total: games.length,
+      agsoftTotal: s.games.filter((g) => g.source === 'agsoft').length,
+      providers,
+      providerBetLimits: agsoftProviderBetLimits(),
+      demoMode: DEMO_MODE,
+    },
+  });
+});
+
+app.post('/api/admin/agsoft/bet-limits', requireAdmin, (req, res) => {
+  const s = store.getState();
+  const body = req.body || {};
+  const provider = String(body.provider || '').trim();
+  if (!provider) return res.status(400).json({ ok: false, error: 'provider_required', message: 'Provider is required' });
+  const minBet = round2(Number(body.minBet));
+  const maxBet = round2(Number(body.maxBet));
+  if (!Number.isFinite(minBet) || minBet < 1) return res.status(400).json({ ok: false, error: 'invalid_min_bet', message: 'minBet must be at least 1' });
+  if (!Number.isFinite(maxBet) || maxBet < 1) return res.status(400).json({ ok: false, error: 'invalid_max_bet', message: 'maxBet must be at least 1' });
+  if (minBet > maxBet) return res.status(400).json({ ok: false, error: 'invalid_bet_range', message: 'minBet cannot exceed maxBet' });
+  if (!s.settings.providerBetLimits || typeof s.settings.providerBetLimits !== 'object') s.settings.providerBetLimits = {};
+  s.settings.providerBetLimits[provider] = { minBet, maxBet, updatedAt: nowIso(), updatedBy: req.adminRole === 'operator' ? 'operator' : 'admin' };
+  let changed = 0;
+  for (const g of s.games) {
+    if (g.provider !== provider) continue;
+    const curMin = g.minBet ?? 10;
+    const curMax = g.maxBet ?? 5000;
+    if (curMin !== minBet || curMax !== maxBet) { g.minBet = minBet; g.maxBet = maxBet; changed += 1; }
+  }
+  store.addAudit(req.adminRole === 'operator' ? 'operator' : 'admin', 'agsoft_provider_bet_limits',
+    `${provider}: ${minBet}–${maxBet} BDT (${changed} game(s) updated)`);
+  store.save();
+  res.json({ ok: true, data: { provider, minBet, maxBet, changed, providerBetLimits: agsoftProviderBetLimits() } });
+});
+
+app.get('/api/admin/agsoft/callbacks', requireAdmin, (req, res) => {
+  const s = store.getState();
+  const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 50, 1), 200);
+  res.json({
+    ok: true,
+    data: {
+      callbacks: (s.agsoftCallbacks || []).slice(0, limit),
+      total: (s.agsoftCallbacks || []).length,
+      processedCount: Object.keys(s.agsoftTxn || {}).length,
+      urls: callbackUrls(req),
+    },
+  });
+});
+
 /* --------------------------- startup --------------------------- */
 
 store.initStore();

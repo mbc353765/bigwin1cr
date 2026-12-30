@@ -18,6 +18,7 @@ const state = {
   reports: { from: '', to: '' },
   settings: null,
   passwordIsDefault: false,
+  agsoft: { recordsPage: 1, cashPage: 1, search: '', provider: 'all', walletPlayerId: '' },
 };
 const isSuper = () => state.adminRole !== 'operator';
 
@@ -167,6 +168,7 @@ const SECTIONS = [
   { key: 'approvals', label: 'অ্যাপ্রুভাল', en: 'Approvals', icon: '✅', pill: 'approvals' },
   { key: 'players', label: 'প্লেয়ার', en: 'Players', icon: '👥' },
   { key: 'transactions', label: 'সব ট্রানজেকশন', en: 'Transactions', icon: '🧾' },
+  { key: 'agsoft', label: 'Agsoft কন্ট্রোল', en: 'Agsoft Control', icon: '🛰️' },
   { key: 'callbacks', label: 'Agsoft কলব্যাক', en: 'Agsoft Callbacks', icon: '🔗' },
   { key: 'games', label: 'গেম ম্যানেজমেন্ট', en: 'Games', icon: '🎮' },
   { key: 'bonuses', label: 'বোনাস', en: 'Bonuses', icon: '💰' },
@@ -961,6 +963,317 @@ async function renderReports() {
   bindShell();
   $('#repApply').addEventListener('click', () => { state.reports.from = $('#repFrom').value; state.reports.to = $('#repTo').value; render(); });
   $('#repReset').addEventListener('click', () => { state.reports = { from: '', to: '' }; render(); });
+}
+
+/* ------------------------------ Agsoft Control hub ------------------------------ */
+function agsoftValueCell(v) {
+  if (v === null || v === undefined || v === '') return '<span class="muted">—</span>';
+  if (typeof v === 'object') return `<span class="mono small">${esc(JSON.stringify(v).slice(0, 120))}</span>`;
+  const str = String(v);
+  return esc(str.length > 80 ? str.slice(0, 80) + '…' : str);
+}
+
+function agsoftGenericTable(rows, { maxCols = 10, empty = 'কোনো ডেটা নেই' } = {}) {
+  const list = Array.isArray(rows) ? rows : [];
+  if (!list.length) return `<tr><td class="empty">${esc(empty)}</td></tr>`;
+  const keys = [];
+  for (const r of list.slice(0, 10)) {
+    if (!r || typeof r !== 'object') continue;
+    for (const k of Object.keys(r)) if (!keys.includes(k) && keys.length < maxCols) keys.push(k);
+  }
+  if (!keys.length) {
+    return list.slice(0, 50).map((r) => `<tr><td colspan="2" class="small">${agsoftValueCell(r)}</td></tr>`).join('');
+  }
+  const head = `<tr>${keys.map((k) => `<th>${esc(k)}</th>`).join('')}</tr>`;
+  const body = list.map((r) => `<tr>${keys.map((k) => `<td class="small" style="word-break:break-word">${agsoftValueCell(r?.[k])}</td>`).join('')}</tr>`).join('');
+  return `<thead>${head}</thead><tbody>${body}</tbody>`;
+}
+
+async function renderAgsoftControl() {
+  const a = state.agsoft;
+  const safe = (p) => p.then((r) => r.data).catch((e) => ({ __error: e }));
+  const recQuery = new URLSearchParams({ pageNum: String(a.recordsPage), pageSize: '25' });
+  const cashQuery = new URLSearchParams({ pageNum: String(a.cashPage), pageSize: '25' });
+  const gamesQuery = new URLSearchParams({ search: a.search, provider: a.provider });
+  const walletQuery = a.walletPlayerId ? '?playerId=' + encodeURIComponent(a.walletPlayerId) : '';
+
+  const [ov, wallet, rec, cash, games, cbs] = await Promise.all([
+    safe(api('/admin/agsoft/overview')),
+    safe(api('/admin/agsoft/wallet' + walletQuery)),
+    safe(api('/admin/agsoft/records?' + recQuery.toString())),
+    safe(api('/admin/agsoft/cash-transactions?' + cashQuery.toString())),
+    safe(api('/admin/agsoft/games?' + gamesQuery.toString())),
+    safe(api('/admin/agsoft/callbacks?limit=25')),
+  ]);
+  if (ov.__error && (ov.__error.status === 401 || ov.__error.status === 403)) return forceLogout();
+
+  const status = ov.status || {};
+  const merchant = ov.merchant || {};
+  const probe = status.provider || ov.lastProbe || null;
+  const provider = probe;
+  const probeBadge = provider?.authVerified ? ['badge-green', 'AUTH VERIFIED'] : provider?.reachable ? ['badge-amber', 'REACHABLE · AUTH UNVERIFIED'] : provider ? ['badge-red', 'UNREACHABLE'] : ['badge-amber', 'NOT PROBED'];
+  const adminUrl = merchant.adminUrl || status.adminUrl || 'https://pre-admin.agsoftgames.com';
+
+  const walletHtml = wallet.__error
+    ? `<div class="alert alert-warn small" style="margin:0"><span>⚠️</span><div>Wallet API লোড ব্যর্থ: ${esc(wallet.__error.message || '')}</div></div>`
+    : wallet.available
+      ? `<div class="kv-row"><span>Target (${esc(wallet.targetKind)})</span><b class="mono">${esc(wallet.targetMasked || '—')}</b></div>
+         ${wallet.data && typeof wallet.data === 'object' && !Array.isArray(wallet.data)
+           ? Object.entries(wallet.data).map(([k, v]) => `<div class="kv-row"><span>${esc(k)}</span><b class="mono" style="font-size:14px">${esc(typeof v === 'object' ? JSON.stringify(v) : String(v ?? '—'))}</b></div>`).join('')
+           : `<div class="kv-row"><span>Live Agsoft wallet balance</span><b class="mono" style="font-size:16px">${esc(wallet.data === null || wallet.data === undefined ? '—' : String(wallet.data))}</b></div>`}
+         <div class="kv-row"><span>Node / checked</span><b>${esc(wallet.node || '—')} · ${esc(fmtDate(wallet.checkedAt))}</b></div>`
+      : `<div class="alert alert-warn small" style="margin:0"><span>⚠️</span><div><strong>Agsoft live balance পাওয়া যায়নি</strong> — ${esc(wallet.message || wallet.msg || 'API不支持 / unsupported')}${wallet.code ? ` <span class="mono">(${esc(wallet.code)})</span>` : ''}. কোনো ব্যালেন্স অনুমান করা হয়নি।</div></div>
+         <div class="kv-row"><span>Target (${esc(wallet.targetKind || 'merchant')})</span><b class="mono">${esc(wallet.targetMasked || '—')}</b></div>
+         <div class="kv-row"><span>Checked</span><b>${esc(fmtDate(wallet.checkedAt))} · node ${esc(wallet.node || '—')}</b></div>`;
+
+  const local = rec.local || null;
+  const recSummary = rec.summary || null;
+  const recError = rec.__error ? (rec.__error.message || 'লোড ব্যর্থ') : (!rec.available ? `${rec.msg || rec.error || 'unsupported'}${rec.code ? ' (' + rec.code + ')' : ''}` : '');
+  const recTotal = rec.total ?? null;
+  const recPages = recTotal ? Math.max(1, Math.ceil(recTotal / 25)) : null;
+
+  const cashError = cash.__error ? (cash.__error.message || 'লোড ব্যর্থ') : (!cash.available ? `${cash.msg || cash.error || 'unsupported'}${cash.code ? ' (' + cash.code + ')' : ''}` : '');
+  const cashTotal = cash.total ?? null;
+  const cashPages = cashTotal ? Math.max(1, Math.ceil(cashTotal / 25)) : null;
+
+  const gameList = games.__error ? [] : (games.games || []);
+  const providers = games.__error ? [] : (games.providers || []);
+  const limits = games.__error ? {} : (games.providerBetLimits || {});
+  const cbsData = cbs.__error ? null : cbs;
+  const cbUrls = cbsData?.urls || ov.callbackUrls || { baseUrl: '', urls: [] };
+
+  const content = `
+    <div class="row between wrap mb-2">
+      <div class="row wrap">
+        <a class="btn btn-sm btn-cyan" href="${esc(adminUrl)}" target="_blank" rel="noopener">🌐 Agsoft Admin ↗</a>
+        <button class="btn btn-sm btn-violet" id="agProbeBtn">🔎 Probe / প্রোব করুন</button>
+        <button class="btn btn-sm" id="agRefreshBtn">🔄 রিফ্রেশ</button>
+      </div>
+      <span class="muted small">সব Agsoft কল সার্ভার-সাইডে <span class="mono">provider/agsoft.js</span> দিয়ে সাইন হয় · কোনো secret কখনো ব্রাউজারে যায় না</span>
+    </div>
+
+    <div class="settings-grid mb-2">
+      <div class="card">
+        <div class="panel-head"><h3>🛰️ Live Connection Status</h3><span class="badge ${probeBadge[0]}">${probeBadge[1]}</span></div>
+        <div class="kv-row"><span>Active node</span><b>${esc(status.node || '—')} · <span class="mono small">${esc(status.nodeUrl || '')}</span></b></div>
+        <div class="kv-row"><span>Mode</span><b>${esc(status.mode || '—')}${status.demoMode ? ' (DEMO_MODE=true)' : ' (LIVE)'}</b></div>
+        <div class="kv-row"><span>Credentials loaded</span><b>${status.credentialsPresent ? '✅ হ্যাঁ (server-side)' : '❌ নেই'}</b></div>
+        <div class="kv-row"><span>Transport reachable</span><b>${provider ? (provider.reachable ? '✅ হ্যাঁ' : '❌ না') : '—'}</b></div>
+        <div class="kv-row"><span>HTTP / business code</span><b>${esc(provider?.httpStatus ?? '—')} / <span class="mono">${esc(provider?.code ?? '—')}</span></b></div>
+        <div class="kv-row"><span>Response message</span><b>${esc(provider?.msg || '—')}</b></div>
+        <div class="kv-row"><span>Last probe</span><b>${esc(fmtDate(provider?.checkedAt))}</b></div>
+        <div class="kv-row"><span>Last catalog sync</span><b>${status.lastSync ? (status.lastSync.ok ? `✅ ${esc(fmtDate(status.lastSync.at))} · ${fmtNum(status.lastSync.games)} games` : `❌ ${esc(fmtDate(status.lastSync.at))} · ${esc(status.lastSync.code || status.lastSync.error || 'error')}`) : '—'}</b></div>
+        <div class="kv-row"><span>Catalog games</span><b>${fmtNum(ov.agsoftGamesTotal || 0)} Agsoft / ${fmtNum(ov.gamesTotal || 0)} total</b></div>
+        ${ov.__error ? `<div class="alert alert-warn small mt-1"><span>⚠️</span><div>Overview লোড ব্যর্থ: ${esc(ov.__error.message || '')}</div></div>` : ''}
+      </div>
+      <div class="col gap-lg">
+        <div class="card">
+          <div class="panel-head"><h3>🏢 Merchant Profile</h3><span class="badge badge-violet">read-only (env / settings)</span></div>
+          <div class="kv-row"><span>Merchant name</span><b>${esc(merchant.merchantName || '—')}</b></div>
+          <div class="kv-row"><span>Merchant code (masked)</span><b class="mono">${esc(merchant.merchantCodeMasked || '—')}</b></div>
+          <div class="kv-row"><span>Fee rate</span><b>${esc(merchant.feeRate ?? '—')}%</b></div>
+          <div class="kv-row"><span>Wallet mode</span><b>${esc(merchant.walletMode || '—')}</b></div>
+          <div class="kv-row"><span>Currency</span><b>${esc(merchant.currency || '—')}</b></div>
+          <div class="kv-row"><span>Content processing type</span><b class="mono">${esc(merchant.contentProcessingType || '—')}</b></div>
+        </div>
+        <div class="card">
+          <div class="panel-head"><h3>💰 Live Agsoft Wallet Balance</h3><span class="badge ${wallet?.available ? 'badge-green' : 'badge-amber'}">${wallet?.available ? 'LIVE' : 'UNAVAILABLE'}</span></div>
+          <div class="row wrap mb-1" style="gap:8px">
+            <input class="input grow" id="agWalletPlayerId" placeholder="Player ID (খালি = merchant code)" value="${esc(a.walletPlayerId)}" />
+            <button class="btn btn-sm btn-cyan" id="agWalletBtn">ব্যালেন্স দেখুন</button>
+          </div>
+          ${walletHtml}
+        </div>
+      </div>
+    </div>
+
+    <div class="card mb-2">
+      <div class="panel-head"><h3>📈 GGR / Game Records</h3><span class="muted small">Agsoft listRecords + local dashboard</span></div>
+      ${local ? `<div class="stat-grid mb-2" style="padding:12px">
+        <div class="stat-card" style="--accent:#f5b942"><span class="icon">📈</span><div class="label">Local GGR (${esc(local.days)} দিন)</div><div class="value gold">${fmtMoney(local.ggr)}</div><div class="foot">Bet ${fmtMoney(local.totalBet)} · Win ${fmtMoney(local.totalWin)}</div></div>
+        <div class="stat-card" style="--accent:#a78bfa"><span class="icon">🧮</span><div class="label">Local NGR</div><div class="value violet">${fmtMoney(local.ngr)}</div><div class="foot">Fee ${fmtMoney(local.fee)} · ${esc(local.feeRate)}%</div></div>
+        <div class="stat-card" style="--accent:#22d3ee"><span class="icon">🎯</span><div class="label">Local Rounds</div><div class="value cyan">${fmtNum(local.rounds)}</div><div class="foot">${fmtNum((local.providers || []).length)} providers</div></div>
+        <div class="stat-card" style="--accent:#22c55e"><span class="icon">📄</span><div class="label">Agsoft Records (এই পেজ)</div><div class="value">${recSummary ? fmtNum(recSummary.rows) : '—'}</div><div class="foot">${recSummary?.hasAmounts ? `Bet ${fmtMoney(recSummary.totalBet)} · Win ${fmtMoney(recSummary.totalWin)} · GGR ${fmtMoney(recSummary.ggr)}` : 'Amount fields পাওয়া যায়নি'}</div></div>
+      </div>` : ''}
+      ${recError ? `<div class="alert alert-warn small" style="margin:12px"><span>⚠️</span><div><strong>Agsoft game records পাওয়া যায়নি:</strong> ${esc(recError)} — নিচে শুধু লোকাল ডেটা দেখানো হচ্ছে, কোনো রেকর্ড বানানো হয়নি।</div></div>` : ''}
+      <div class="table-wrap"><table class="table" style="min-width:720px">${recError ? '<tbody><tr><td class="empty">Agsoft records unavailable</td></tr></tbody>' : agsoftGenericTable(rec.records, { empty: 'কোনো Agsoft game record নেই' })}</table></div>
+      <div class="row between wrap mt-1" style="padding:0 12px 12px">
+        <span class="muted small">Page ${fmtNum(rec.pageNum || a.recordsPage)}${recPages ? ` / ${fmtNum(recPages)}` : ''}${recTotal !== null ? ` · মোট ${fmtNum(recTotal)}` : ''}</span>
+        <div class="row" style="gap:8px">
+          <button class="btn btn-sm" id="agRecPrev" ${a.recordsPage <= 1 ? 'disabled' : ''}>← Prev</button>
+          <button class="btn btn-sm" id="agRecNext" ${recPages ? a.recordsPage >= recPages : (!rec.available || (rec.records || []).length < 25) ? 'disabled' : ''}>Next →</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card mb-2">
+      <div class="panel-head"><h3>💳 Agsoft Cash Transactions</h3><span class="badge ${cash?.available ? 'badge-green' : 'badge-amber'}">${cash?.available ? 'LIVE' : 'UNAVAILABLE'}</span></div>
+      ${cash.summary ? `<div class="muted small" style="padding:0 12px 8px">এই পেজে: ${fmtNum(cash.summary.rows)} rows · deposit ${fmtNum(cash.summary.depositCount)} (${fmtMoney(cash.summary.totalDeposit)}) · withdraw ${fmtNum(cash.summary.withdrawCount)} (${fmtMoney(cash.summary.totalWithdraw)})</div>` : ''}
+      ${cashError ? `<div class="alert alert-warn small" style="margin:12px"><span>⚠️</span><div><strong>Agsoft cash transactions পাওয়া যায়নি:</strong> ${esc(cashError)}</div></div>` : ''}
+      <div class="table-wrap"><table class="table" style="min-width:720px">${cashError ? '<tbody><tr><td class="empty">Agsoft cash transactions unavailable</td></tr></tbody>' : agsoftGenericTable(cash.transactions, { empty: 'কোনো cash transaction নেই' })}</table></div>
+      <div class="row between wrap mt-1" style="padding:0 12px 12px">
+        <span class="muted small">Page ${fmtNum(cash.pageNum || a.cashPage)}${cashPages ? ` / ${fmtNum(cashPages)}` : ''}${cashTotal !== null ? ` · মোট ${fmtNum(cashTotal)}` : ''}</span>
+        <div class="row" style="gap:8px">
+          <button class="btn btn-sm" id="agCashPrev" ${a.cashPage <= 1 ? 'disabled' : ''}>← Prev</button>
+          <button class="btn btn-sm" id="agCashNext" ${cashPages ? a.cashPage >= cashPages : (!cash.available || (cash.transactions || []).length < 25) ? 'disabled' : ''}>Next →</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card mb-2">
+      <div class="panel-head"><h3>🎮 Game Control — Agsoft Games</h3><span class="badge badge-violet">${fmtNum(games.agsoftTotal ?? gameList.length)} Agsoft games</span></div>
+      <div class="toolbar" style="padding:0 12px">
+        <div class="search-box"><span class="icon">🔍</span><input class="input" id="agGameSearch" placeholder="গেম / কোড / প্রোভাইডার খুঁজুন…" value="${esc(a.search)}" /></div>
+        <select class="select" id="agGameProvider"><option value="all">সব প্রোভাইডার</option>${providers.map((p) => `<option value="${esc(p)}" ${a.provider === p ? 'selected' : ''}>${esc(p)}</option>`).join('')}</select>
+        <span class="muted small">${fmtNum(gameList.length)} টি গেম দেখানো হচ্ছে · Enable/Disable ও min/max bet সরাসরি প্লেয়ার লবিতে প্রযোজ্য</span>
+      </div>
+      <div class="card tight" style="margin:0 12px 12px;background:rgba(124,92,255,.06)">
+        <div class="row wrap" style="padding:10px;gap:8px;align-items:flex-end">
+          <b class="small" style="align-self:center">Provider-wide bet limits:</b>
+          <div class="field" style="min-width:150px"><label>Provider</label><select class="select" id="agLimitProvider"><option value="">— select —</option>${providers.map((p) => `<option value="${esc(p)}">${esc(p)}${limits[p] ? ` (${fmtNum(limits[p].minBet)}–${fmtNum(limits[p].maxBet)})` : ''}</option>`).join('')}</select></div>
+          <div class="field" style="max-width:120px"><label>Min bet (৳)</label><input class="input" type="number" min="1" id="agLimitMin" placeholder="10" /></div>
+          <div class="field" style="max-width:120px"><label>Max bet (৳)</label><input class="input" type="number" min="1" id="agLimitMax" placeholder="5000" /></div>
+          <button class="btn btn-sm btn-violet" id="agLimitApply">Apply to provider games</button>
+        </div>
+      </div>
+      ${games.__error ? `<div class="alert alert-warn small" style="margin:0 12px 12px"><span>⚠️</span><div>Games লোড ব্যর্থ: ${esc(games.__error.message || '')}</div></div>` : ''}
+      <div class="table-wrap"><table class="table" style="min-width:860px">
+        <thead><tr><th>গেম</th><th>Provider</th><th>ক্যাটাগরি</th><th class="text-right">Min bet (৳)</th><th class="text-right">Max bet (৳)</th><th>লবিতে দেখাবে</th><th class="text-right">সেভ</th></tr></thead>
+        <tbody>${gameList.map((g) => `<tr>
+          <td><div style="font-weight:700">${esc(g.name)}</div><div class="muted small mono">${esc(g.code)} · ${esc(g.id)}</div></td>
+          <td class="nowrap">${esc(g.provider)}</td>
+          <td class="nowrap">${esc(g.category)}</td>
+          <td class="text-right"><input class="input" type="number" min="1" style="width:96px;text-align:right" data-ag-min="${esc(g.id)}" value="${esc(g.minBet ?? 10)}" /></td>
+          <td class="text-right"><input class="input" type="number" min="1" style="width:110px;text-align:right" data-ag-max="${esc(g.id)}" value="${esc(g.maxBet ?? 5000)}" /></td>
+          <td><label class="switch"><input type="checkbox" data-ag-toggle="${esc(g.id)}" ${g.enabled ? 'checked' : ''} /><span class="track"></span><span class="${g.enabled ? '' : 'muted'}">${g.enabled ? 'Enabled' : 'Disabled'}</span></label></td>
+          <td class="text-right"><button class="btn btn-sm btn-violet" data-ag-save="${esc(g.id)}">💾 Save</button></td>
+        </tr>`).join('') || `<tr><td colspan="7" class="empty">কোনো Agsoft গেম পাওয়া যায়নি</td></tr>`}</tbody>
+      </table></div>
+    </div>
+
+    <div class="settings-grid mb-2">
+      <div class="card">
+        <div class="panel-head"><h3>🔗 Single-Wallet Callback URLs</h3><span class="badge badge-violet">${cbUrls.secretConfigured ? 'secret required' : 'open'}</span></div>
+        <div style="padding:12px">
+          <div class="mono small" style="line-height:1.9;word-break:break-all">${(cbUrls.urls || []).map((u) => `<div><span class="badge">${esc(u.method)}</span> ${esc(u.url)}</div>`).join('') || '<span class="muted">Callback URL পাওয়া যায়নি</span>'}</div>
+          <p class="muted small mt-1" style="margin-bottom:0">Base URL: <span class="mono">${esc(cbUrls.baseUrl || '—')}</span> · বিস্তারিত: <a href="#/callbacks" style="color:var(--violet-2)">Agsoft Callbacks</a></p>
+        </div>
+      </div>
+      <div class="card">
+        <div class="panel-head"><h3>🚪 Force Logout Player (Agsoft session)</h3><span class="badge badge-amber">provider forceLogout</span></div>
+        <div style="padding:12px">
+          <form id="agForceLogoutForm" class="row wrap" style="gap:8px;align-items:flex-end">
+            <div class="field grow"><label>Player ID (Agsoft playerId)</label><input class="input" id="agForcePlayerId" placeholder="যেমন: p_1001 বা username" required /></div>
+            <button class="btn btn-danger" type="submit">Force logout</button>
+          </form>
+          <p class="muted small mt-1" style="margin-bottom:0">এই বাটন Agsoft-এর <span class="mono">/game/v5/player/force/logout</span> কল করে প্লেয়ারের চলমান গেম সেশন বন্ধ করবে। ফলাফল নিচে toast-এ দেখানো হবে।</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="panel-head"><h3>📜 Recent Callback Log</h3><span class="muted small">${cbsData ? `${fmtNum(cbsData.total)} টি লগ · ${fmtNum(cbsData.processedCount)} processed txn` : 'লোড ব্যর্থ'}</span></div>
+      ${cbs.__error ? `<div class="alert alert-warn small" style="margin:12px"><span>⚠️</span><div>Callback log লোড ব্যর্থ: ${esc(cbs.__error.message || '')}</div></div>` : ''}
+      <div class="table-wrap"><table class="table" style="min-width:820px"><thead><tr><th>সময়</th><th>Type</th><th>Player</th><th class="text-right">Amount</th><th>Transaction ID</th><th>Status</th><th>Incoming keys</th></tr></thead>
+        <tbody>${(cbsData?.callbacks || []).map((c) => `<tr>
+          <td class="muted small nowrap">${esc(fmtDate(c.at))}</td>
+          <td class="nowrap"><span class="badge badge-violet">${esc(c.kind)}</span>${c.type ? ` <span class="muted small">${esc(c.type)}</span>` : ''}</td>
+          <td><span class="mono small">${esc(c.playerId || '—')}</span>${c.playerId && !c.playerFound ? ' <span class="badge badge-amber">unknown</span>' : ''}</td>
+          <td class="text-right nowrap">${c.amount ? fmtMoney(c.amount) : '—'}</td>
+          <td class="mono small">${esc(c.transactionId || '—')}</td>
+          <td><span class="badge ${c.status === 'ok' ? 'badge-green' : ['duplicate', 'unknown_player'].includes(c.status) ? 'badge-amber' : 'badge-red'}">${esc(c.status)}</span>${c.code ? ` <span class="mono small">${esc(c.code)}</span>` : ''}</td>
+          <td class="muted small" style="max-width:260px;word-break:break-all">${esc((c.keys || []).join(', '))}</td>
+        </tr>`).join('') || '<tr><td colspan="7" class="empty">এখনো কোনো Agsoft callback আসেনি</td></tr>'}</tbody></table></div>
+    </div>`;
+
+  $('#app').innerHTML = adminShell('agsoft', { bn: 'Agsoft কন্ট্রোল', en: 'Agsoft Control' }, content);
+  bindShell();
+
+  $('#agRefreshBtn')?.addEventListener('click', () => render());
+  $('#agProbeBtn')?.addEventListener('click', async () => {
+    const btn = $('#agProbeBtn'); btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> Probing…';
+    try {
+      const r = (await api('/admin/agsoft/probe', { method: 'POST', body: {} })).data;
+      const p = r.probe || {};
+      toast(`প্রোব: node ${p.node} · reachable=${p.reachable} · code=${p.code || '—'} · authVerified=${p.authVerified}`, p.authVerified ? 'success' : 'info');
+      await loadMeta();
+      await render();
+    } catch (e) { toast(e.message, 'error'); btn.disabled = false; btn.textContent = '🔎 Probe / প্রোব করুন'; }
+  });
+  $('#agWalletBtn')?.addEventListener('click', () => { state.agsoft.walletPlayerId = ($('#agWalletPlayerId')?.value || '').trim(); state.agsoft.recordsPage = 1; render(); });
+  $('#agRecPrev')?.addEventListener('click', () => { if (state.agsoft.recordsPage > 1) { state.agsoft.recordsPage -= 1; render(); } });
+  $('#agRecNext')?.addEventListener('click', () => { state.agsoft.recordsPage += 1; render(); });
+  $('#agCashPrev')?.addEventListener('click', () => { if (state.agsoft.cashPage > 1) { state.agsoft.cashPage -= 1; render(); } });
+  $('#agCashNext')?.addEventListener('click', () => { state.agsoft.cashPage += 1; render(); });
+
+  let agTimer;
+  $('#agGameSearch')?.addEventListener('input', (e) => {
+    clearTimeout(agTimer);
+    agTimer = setTimeout(() => {
+      state.agsoft.search = e.target.value.trim();
+      render().then(() => { const i = $('#agGameSearch'); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } });
+    }, 300);
+  });
+  $('#agGameProvider')?.addEventListener('change', (e) => { state.agsoft.provider = e.target.value; render(); });
+
+  $$('[data-ag-toggle]').forEach((cb) => cb.addEventListener('change', async () => {
+    const id = cb.dataset.agToggle;
+    cb.disabled = true;
+    try {
+      const r = (await api('/admin/games/' + id, { method: 'PATCH', body: { enabled: cb.checked } })).data;
+      toast(`${r.name} ${r.enabled ? 'লবিতে চালু হয়েছে' : 'লবি থেকে বন্ধ হয়েছে'}`, 'success');
+      await render();
+    } catch (e) { toast(e.message, 'error'); cb.checked = !cb.checked; cb.disabled = false; }
+  }));
+  $$('[data-ag-save]').forEach((btn) => btn.addEventListener('click', async () => {
+    const id = btn.dataset.agSave;
+    const minEl = document.querySelector(`[data-ag-min="${CSS.escape(id)}"]`);
+    const maxEl = document.querySelector(`[data-ag-max="${CSS.escape(id)}"]`);
+    const minBet = Number(minEl?.value);
+    const maxBet = Number(maxEl?.value);
+    if (!Number.isFinite(minBet) || minBet < 1 || !Number.isFinite(maxBet) || maxBet < 1) return toast('Min/Max bet সঠিক সংখ্যা দিন', 'error');
+    if (minBet > maxBet) return toast('Min bet, Max bet-এর চেয়ে বেশি হতে পারে না', 'error');
+    btn.disabled = true;
+    try {
+      const r = (await api('/admin/games/' + id, { method: 'PATCH', body: { minBet, maxBet } })).data;
+      toast(`${r.name}: bet limit ${fmtNum(r.minBet)}–${fmtNum(r.maxBet)} ৳ সেভ হয়েছে`, 'success');
+      await render();
+    } catch (e) { toast(e.message, 'error'); btn.disabled = false; }
+  }));
+  $('#agLimitApply')?.addEventListener('click', async () => {
+    const providerName = $('#agLimitProvider')?.value;
+    if (!providerName) return toast('Provider সিলেক্ট করুন', 'error');
+    const minBet = Number($('#agLimitMin')?.value);
+    const maxBet = Number($('#agLimitMax')?.value);
+    if (!Number.isFinite(minBet) || minBet < 1 || !Number.isFinite(maxBet) || maxBet < 1) return toast('Min/Max bet সঠিক সংখ্যা দিন', 'error');
+    if (minBet > maxBet) return toast('Min bet, Max bet-এর চেয়ে বেশি হতে পারে না', 'error');
+    if (!confirm(`${providerName}-এর সব গেমে min ${fmtNum(minBet)} / max ${fmtNum(maxBet)} ৳ প্রয়োগ করবেন?`)) return;
+    try {
+      const r = (await api('/admin/agsoft/bet-limits', { method: 'POST', body: { provider: providerName, minBet, maxBet } })).data;
+      toast(`${providerName}: ${r.changed} টি গেম আপডেট হয়েছে`, 'success');
+      await render();
+    } catch (e) { toast(e.message, 'error'); }
+  });
+  $('#agForceLogoutForm')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const playerId = ($('#agForcePlayerId')?.value || '').trim();
+    if (!playerId) return;
+    modal({
+      title: 'Force logout করবেন?',
+      html: `<p class="muted" style="margin:0">Player <b class="mono">${esc(playerId)}</b>-এর চলমান Agsoft গেম সেশন জোরপূর্বক বন্ধ করা হবে।</p>`,
+      actions: [
+        { label: 'বাতিল', cls: 'btn-ghost' },
+        { label: 'Force logout', cls: 'btn-danger', onClick: async () => {
+          try {
+            const r = (await api('/admin/agsoft/force-logout', { method: 'POST', body: { playerId } })).data;
+            if (r.success) toast(`Force logout সফল: ${playerId}`, 'success');
+            else toast(`Force logout ব্যর্থ: ${r.code || r.error || ''} ${r.msg || ''}`.trim(), 'error');
+            await render();
+          } catch (err) { toast(err.message, 'error'); }
+        } },
+      ],
+    });
+  });
 }
 
 /* ------------------------------ Agsoft wallet callbacks ------------------------------ */
@@ -1923,7 +2236,7 @@ function parseHash() {
   const raw = (location.hash || '#/dashboard').replace(/^#\/?/, '');
   const seg = raw.split('?')[0].split('/').filter(Boolean);
   const key = seg[0] || 'dashboard';
-  return ['login', 'dashboard', 'ggr', 'deposits', 'withdrawals', 'payments', 'players', 'transactions', 'callbacks', 'approvals', 'games', 'bonuses', 'promotions', 'vip', 'announcements', 'brand', 'reports', 'audit', 'settings'].includes(key) ? key : 'dashboard';
+  return ['login', 'dashboard', 'ggr', 'deposits', 'withdrawals', 'payments', 'players', 'transactions', 'agsoft', 'callbacks', 'approvals', 'games', 'bonuses', 'promotions', 'vip', 'announcements', 'brand', 'reports', 'audit', 'settings'].includes(key) ? key : 'dashboard';
 }
 function navigate(hash) { if (location.hash === hash) render(); else location.hash = hash; }
 function forceLogout() {
@@ -1950,6 +2263,7 @@ async function render() {
     if (section === 'payments') return await renderPaymentMethods();
     if (section === 'players') return await renderPlayers();
     if (section === 'transactions') return await renderTransactions();
+    if (section === 'agsoft') return await renderAgsoftControl();
     if (section === 'callbacks') return await renderAgsoftCallbacks();
     if (section === 'approvals') return await renderApprovals();
     if (section === 'games') return await renderGames();
