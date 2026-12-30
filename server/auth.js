@@ -163,7 +163,7 @@ export function registerAuth(app, deps) {
       passwordHash: hashPassword(password),
       referralCode: '',
       signupSource: 'player',
-      limits: { minDeposit: 100, maxDeposit: 500000, minWithdraw: 100, maxWithdraw: 50000, dailyWithdrawLimit: 100000 },
+      limits: { minDeposit: 100, maxDeposit: 500000, minWithdraw: 200, maxWithdraw: 50000, dailyWithdrawLimit: 100000 },
       notes: [],
       tags: [],
     };

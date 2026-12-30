@@ -534,7 +534,7 @@ async function openPlayerDetail(id) {
               <div class="field grow"><label>Max Deposit</label><input class="input" type="number" name="maxDeposit" min="0" value="${esc(lim.maxDeposit ?? 500000)}" /></div>
             </div>
             <div class="row wrap" style="gap:8px">
-              <div class="field grow"><label>Min Withdraw</label><input class="input" type="number" name="minWithdraw" min="0" value="${esc(lim.minWithdraw ?? 100)}" /></div>
+              <div class="field grow"><label>Min Withdraw</label><input class="input" type="number" name="minWithdraw" min="0" value="${esc(lim.minWithdraw ?? 200)}" /></div>
               <div class="field grow"><label>Max Withdraw</label><input class="input" type="number" name="maxWithdraw" min="0" value="${esc(lim.maxWithdraw ?? 50000)}" /></div>
             </div>
             <div class="field"><label>Daily Withdraw Limit</label><input class="input" type="number" name="dailyWithdrawLimit" min="0" value="${esc(lim.dailyWithdrawLimit ?? 100000)}" /></div>

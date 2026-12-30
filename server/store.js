@@ -110,11 +110,11 @@ function normalize(s) {
   // Per-player limits, notes and tags (added later; defaults keep older stores working).
   for (const p of s.players) {
     if (!p.limits || typeof p.limits !== 'object') {
-      p.limits = { minDeposit: 100, maxDeposit: 500000, minWithdraw: 100, maxWithdraw: 50000, dailyWithdrawLimit: 100000 };
+      p.limits = { minDeposit: 100, maxDeposit: 500000, minWithdraw: 200, maxWithdraw: 50000, dailyWithdrawLimit: 100000 };
     } else {
       p.limits.minDeposit ??= 100;
       p.limits.maxDeposit ??= 500000;
-      p.limits.minWithdraw ??= 100;
+      p.limits.minWithdraw ??= 200;
       p.limits.maxWithdraw ??= s.settings.maxWithdraw ?? 50000;
       p.limits.dailyWithdrawLimit ??= 100000;
     }

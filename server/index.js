@@ -1013,6 +1013,7 @@ app.get('/api/wallet', requirePlayer, (req, res) => {
       balance: round2(req.player.balance),
       currency: s.settings.currency || CURRENCY,
       minDeposit: s.settings.minDeposit,
+      minWithdraw: s.settings.minWithdraw ?? 200,
       maxWithdraw: s.settings.maxWithdraw,
       stats: playerStats(req.player.id),
       transactions: txns,
@@ -1044,7 +1045,7 @@ app.post('/api/wallet/withdraw', requirePlayer, (req, res) => {
   const amount = round2(Number(req.body?.amount));
   const method = String(req.body?.method || 'bKash').slice(0, 30);
   const lim = req.player.limits || {};
-  const minWd = Number(lim.minWithdraw ?? 100);
+  const minWd = Number(lim.minWithdraw ?? s.settings.minWithdraw ?? 200);
   const maxWd = Number(lim.maxWithdraw ?? s.settings.maxWithdraw);
   if (!Number.isFinite(amount) || amount < minWd) return res.status(400).json({ ok: false, error: 'invalid_amount', message: `Minimum withdrawal is ${minWd} BDT` });
   if (amount > maxWd) return res.status(400).json({ ok: false, error: 'invalid_amount', message: `Maximum withdrawal is ${maxWd} BDT` });
@@ -1120,7 +1121,7 @@ app.post('/api/payments/withdraw', requirePlayer, (req, res) => {
   if (!accountNumber) return res.status(400).json({ ok: false, error: 'account_required', message: 'Account number is required' });
   const amount = round2(Number(body.amount));
   const lim = req.player.limits || {};
-  const minA = Math.max(Number(method.minAmount || 0), Number(lim.minWithdraw ?? 100));
+  const minA = Math.max(Number(method.minAmount || 0), Number(lim.minWithdraw ?? s.settings.minWithdraw ?? 200));
   const maxA = Math.min(Number(method.maxAmount || 500000), Number(lim.maxWithdraw ?? s.settings.maxWithdraw));
   if (!Number.isFinite(amount) || amount < minA) return res.status(400).json({ ok: false, error: 'invalid_amount', message: `Minimum withdrawal is ${minA} BDT` });
   if (amount > maxA) return res.status(400).json({ ok: false, error: 'invalid_amount', message: `Maximum withdrawal is ${maxA} BDT` });
@@ -1362,7 +1363,7 @@ app.patch('/api/admin/players/:id', requireAdmin, (req, res) => {
   const body = req.body || {};
   const changes = [];
   if (body.limits && typeof body.limits === 'object') {
-    p.limits ||= { minDeposit: 100, maxDeposit: 500000, minWithdraw: 100, maxWithdraw: 50000, dailyWithdrawLimit: 100000 };
+    p.limits ||= { minDeposit: 100, maxDeposit: 500000, minWithdraw: 200, maxWithdraw: 50000, dailyWithdrawLimit: 100000 };
     for (const key of ['minDeposit', 'maxDeposit', 'minWithdraw', 'maxWithdraw', 'dailyWithdrawLimit']) {
       if (body.limits[key] !== undefined) {
         const v = round2(Number(body.limits[key]));

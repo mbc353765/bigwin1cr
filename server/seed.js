@@ -404,6 +404,7 @@ export function buildSeed(now = new Date()) {
       currency: 'BDT',
       maintenance: false,
       minDeposit: 100,
+      minWithdraw: 200,
       maxWithdraw: 50000,
       operatorPassword: 'operator123',
       paymentMethods: [

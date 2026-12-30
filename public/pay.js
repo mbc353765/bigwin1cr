@@ -208,8 +208,8 @@ export async function renderPayPage(name, ctx) {
         <div class="ps-row ps-total"><span>Net payout you receive</span><b>${fmtMoney(net)}</b></div>`;
     };
     const drawDetails = () => {
-      detailsEl.innerHTML = `<div class="row wrap gap-sm"><span class="badge badge-gold">Min ৳${fmtNum(selected.minAmount)}</span><span class="badge badge-gold">Max ৳${fmtNum(selected.maxAmount)}</span><span class="badge badge-amber">Fee ${selected.feePercent || 0}%</span><span class="badge badge-demo">DEMO</span></div>`;
-      amountInput.min = selected.minAmount; amountInput.max = selected.maxAmount;
+      detailsEl.innerHTML = `<div class="row wrap gap-sm"><span class="badge badge-gold">Min ৳${fmtNum(Math.max(Number(selected.minAmount || 0), 200))}</span><span class="badge badge-gold">Max ৳${fmtNum(selected.maxAmount)}</span><span class="badge badge-amber">Fee ${selected.feePercent || 0}%</span><span class="badge badge-demo">DEMO</span></div>`;
+      amountInput.min = Math.max(Number(selected.minAmount || 0), 200); amountInput.max = selected.maxAmount;
       drawSummary();
     };
     drawDetails();
