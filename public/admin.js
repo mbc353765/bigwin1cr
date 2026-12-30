@@ -866,7 +866,7 @@ async function openGameEdit(id, preloaded = null) {
         <div class="field" style="max-width:110px"><label>Sort order</label><input class="input" type="number" name="sort" value="${esc(g.sort)}" /></div>
       </div>
       <div class="row wrap">
-        <div class="field grow"><label>Min Bet (৳)</label><input class="input" type="number" name="minBet" min="1" value="${esc(g.minBet ?? 10)}" /></div>
+        <div class="field grow"><label>Min Bet (৳)</label><input class="input" type="number" name="minBet" min="0.5" value="${esc(g.minBet ?? 10)}" /></div>
         <div class="field grow"><label>Max Bet (৳)</label><input class="input" type="number" name="maxBet" min="1" value="${esc(g.maxBet ?? 5000)}" /></div>
         <div class="field grow"><label>RTP display (%)</label><input class="input" type="number" name="rtp" step="0.01" min="1" max="100" value="${esc(g.rtp)}" /></div>
         <div class="field" style="max-width:90px"><label>Badge</label><input class="input" name="badge" value="${esc(g.badge || '')}" placeholder="HOT" /></div>
@@ -1143,7 +1143,7 @@ async function renderAgsoftControl() {
           <td><div style="font-weight:700">${esc(g.name)}</div><div class="muted small mono">${esc(g.code)} · ${esc(g.id)}</div></td>
           <td class="nowrap">${esc(g.provider)}</td>
           <td class="nowrap">${esc(g.category)}</td>
-          <td class="text-right"><input class="input" type="number" min="1" style="width:96px;text-align:right" data-ag-min="${esc(g.id)}" value="${esc(g.minBet ?? 10)}" /></td>
+          <td class="text-right"><input class="input" type="number" min="0.5" step="0.5" style="width:96px;text-align:right" data-ag-min="${esc(g.id)}" value="${esc(g.minBet ?? 10)}" /></td>
           <td class="text-right"><input class="input" type="number" min="1" style="width:110px;text-align:right" data-ag-max="${esc(g.id)}" value="${esc(g.maxBet ?? 5000)}" /></td>
           <td><label class="switch"><input type="checkbox" data-ag-toggle="${esc(g.id)}" ${g.enabled ? 'checked' : ''} /><span class="track"></span><span class="${g.enabled ? '' : 'muted'}">${g.enabled ? 'Enabled' : 'Disabled'}</span></label></td>
           <td class="text-right"><button class="btn btn-sm btn-violet" data-ag-save="${esc(g.id)}">💾 Save</button></td>

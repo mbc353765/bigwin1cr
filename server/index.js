@@ -2606,7 +2606,7 @@ app.post('/api/admin/agsoft/bet-limits', requireAdmin, (req, res) => {
   if (!provider) return res.status(400).json({ ok: false, error: 'provider_required', message: 'Provider is required' });
   const minBet = round2(Number(body.minBet));
   const maxBet = round2(Number(body.maxBet));
-  if (!Number.isFinite(minBet) || minBet < 1) return res.status(400).json({ ok: false, error: 'invalid_min_bet', message: 'minBet must be at least 1' });
+  if (!Number.isFinite(minBet) || minBet < 0.5) return res.status(400).json({ ok: false, error: 'invalid_min_bet', message: 'minBet must be at least 0.5' });
   if (!Number.isFinite(maxBet) || maxBet < 1) return res.status(400).json({ ok: false, error: 'invalid_max_bet', message: 'maxBet must be at least 1' });
   if (minBet > maxBet) return res.status(400).json({ ok: false, error: 'invalid_bet_range', message: 'minBet cannot exceed maxBet' });
   if (!s.settings.providerBetLimits || typeof s.settings.providerBetLimits !== 'object') s.settings.providerBetLimits = {};
