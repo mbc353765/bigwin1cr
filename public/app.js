@@ -531,6 +531,37 @@ async function renderGame(id) {
   const c = catLabel(g.category);
   const meta = state.meta || {};
   const demo = meta.demoMode;
+  if (!demo) {
+    $('#app').innerHTML = shell('game', `
+      <div class="live-game-top">
+        <a class="btn btn-ghost btn-sm" href="#/lobby">← লবি</a>
+        <div class="live-game-title">${esc(g.name)}</div>
+        <button class="btn btn-ghost btn-sm" id="gameFullBtn" title="Fullscreen" aria-label="Fullscreen">⛶</button>
+      </div>
+      <div class="live-game-wrap" id="liveGameWrap">
+        <div class="loading-screen"><span class="spinner"></span><span>গেম লোড হচ্ছে…</span></div>
+      </div>`);
+    const launchLive = async () => {
+      const wrap = $('#liveGameWrap');
+      wrap.innerHTML = `<div class="loading-screen"><span class="spinner"></span><span>গেম লোড হচ্ছে…</span></div>`;
+      try {
+        const r = (await api(`/games/${encodeURIComponent(g.id)}/launch`, { method: 'POST' })).data;
+        if (!r.launchUrl) throw new Error('গেম URL পাওয়া যায়নি');
+        wrap.innerHTML = `<iframe class="live-game-frame" id="liveGameFrame" src="${esc(r.launchUrl)}" allow="autoplay; fullscreen; gamepad; clipboard-write" allowfullscreen></iframe>`;
+      } catch (e) {
+        wrap.innerHTML = `<div class="empty-state"><div class="big">🎮</div><b>গেম লোড হয়নি</b><div class="small muted mt-1">${esc(e.message)}</div><div class="mt-2"><button class="btn btn-primary" id="gameRetryBtn">আবার চেষ্টা করুন</button></div></div>`;
+        const rb = $('#gameRetryBtn'); if (rb) rb.addEventListener('click', launchLive);
+      }
+    };
+    const fb = $('#gameFullBtn');
+    if (fb) fb.addEventListener('click', () => {
+      const el = $('#liveGameWrap');
+      if (document.fullscreenElement) document.exitFullscreen?.();
+      else if (el?.requestFullscreen) el.requestFullscreen();
+    });
+    launchLive();
+    return;
+  }
   const view = `
     <div class="row mb-2"><a class="btn btn-ghost btn-sm" href="#/lobby">← লবি / Lobby</a><span class="muted small">${esc(g.provider)} · ${c.icon} ${esc(c.label)}</span></div>
     <div class="launch-layout">
