@@ -1,5 +1,5 @@
 /* BigWin1CR — Baji9-style player payment pages (Deposit / Withdraw / Records).
-   Loaded by app.js and rendered through the shared player shell. All flows are demo-labelled. */
+   Loaded by app.js and rendered through the shared player shell. Live manual mobile-banking deposit/withdraw with admin verification. */
 
 const STATUS_BADGE = { pending: 'badge-amber', completed: 'badge-green', rejected: 'badge-red' };
 const STATUS_TEXT = { pending: 'PENDING', completed: 'APPROVED', rejected: 'REJECTED' };
@@ -93,7 +93,6 @@ export async function renderPayPage(name, ctx) {
         <div><h1>⬇️ ডিপোজিট <span class="muted" style="font-size:15px;font-weight:500">Deposit</span></h1><p class="muted small">মেথড বেছে নিন, অ্যামাউন্ট দিন — ডিপোজিট অ্যাডমিন ভেরিফিকেশনের জন্য pending থাকবে।</p></div>
         <div class="pay-balance">ব্যালেন্স <b>${fmtMoney(bal)}</b></div>
       </div>
-      <div class="alert alert-demo mb-2"><span>🧪</span><div><strong>DEMO PAYMENT:</strong> সব মেথড, নাম্বার ও বোনাস সিমুলেটেড — কোনো আসল টাকা লেনদেন হয় না। Approve হলে ডেমো ব্যালেন্সে টাকা যোগ হয়।</div></div>
       <div class="card mb-2">
         <div class="card-title">১. পেমেন্ট মেথড <span class="sub">Method</span></div>
         <div id="methodCards">${methodCards(methods, selected.id)}</div>
@@ -106,7 +105,8 @@ export async function renderPayPage(name, ctx) {
             <div class="input-group"><span class="prefix">৳</span><input class="input" name="amount" type="number" step="50" placeholder="যেমন 1000" required /></div>
             <div class="quick-amounts" id="depPresets">${[500, 1000, 2000, 5000, 10000].map((a) => `<button type="button" class="chip" data-amount="${a}">৳${fmtNum(a)}</button>`).join('')}</div>
           </div>
-          <div class="field"><label>প্রেরকের নাম্বার / Sender number (ঐচ্ছিক)</label><input class="input" name="senderNumber" placeholder="যে নাম্বার থেকে পাঠিয়েছেন (ডেমো)" /></div>
+          <div class="field"><label>প্রেরকের নাম্বার / Sender number</label><input class="input" name="senderNumber" placeholder="যে নাম্বার থেকে পাঠিয়েছেন" /></div>
+          <div class="field"><label>ট্রানজেকশন আইডি / TrxID (আবশ্যক)</label><input class="input" name="trxId" placeholder="যেমন 9F7K2L8M1P" required /></div>
           <div class="pay-summary" id="depSummary"></div>
           <button class="btn btn-primary btn-lg btn-block" type="submit">⬇️ ডিপোজিট রিকোয়েস্ট পাঠান</button>
         </form>
@@ -117,7 +117,7 @@ export async function renderPayPage(name, ctx) {
     const summaryEl = document.querySelector('#depSummary');
     const drawDetails = () => {
       detailsEl.innerHTML = `<div class="pmd-row"><div><div class="muted small">${esc(selected.name)} ${esc(selected.accountType || '')} নাম্বারে পাঠান</div><div class="pmd-account mono" id="payAccount">${esc(selected.accountNumber || '—')}</div></div>${selected.accountNumber ? copyBtn(selected.accountNumber) : ''}</div>
-        <div class="row wrap gap-sm"><span class="badge badge-gold">Min ৳${fmtNum(selected.minAmount)}</span><span class="badge badge-gold">Max ৳${fmtNum(selected.maxAmount)}</span><span class="badge badge-green">Bonus ${selected.bonusPercent || 0}%</span><span class="badge">Fee ${selected.feePercent || 0}%</span><span class="badge badge-demo">DEMO</span></div>
+        <div class="row wrap gap-sm"><span class="badge badge-gold">Min ৳${fmtNum(selected.minAmount)}</span><span class="badge badge-gold">Max ৳${fmtNum(selected.maxAmount)}</span><span class="badge badge-green">Bonus ${selected.bonusPercent || 0}%</span><span class="badge">Fee ${selected.feePercent || 0}%</span></div>
         ${selected.instructions ? `<div class="muted small" style="margin-top:8px">${esc(selected.instructions)}</div>` : ''}`;
       bindCopy(detailsEl, toast);
       drawSummary();
@@ -148,7 +148,7 @@ export async function renderPayPage(name, ctx) {
       const btn = e.target.querySelector('button[type=submit]'); btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> পাঠানো হচ্ছে…';
       const fd = new FormData(e.target);
       try {
-        const r = (await api('/payments/deposit', { method: 'POST', body: { methodId: selected.id, amount: Number(fd.get('amount')), senderNumber: fd.get('senderNumber') } })).data;
+        const r = (await api('/payments/deposit', { method: 'POST', body: { methodId: selected.id, amount: Number(fd.get('amount')), senderNumber: fd.get('senderNumber'), trxId: fd.get('trxId') } })).data;
         toast(`ডিপোজিট রিকোয়েস্ট তৈরি হয়েছে (${r.transaction.id}) — অ্যাডমিন অনুমোদনের অপেক্ষায়`, 'success');
         modal({
           title: '✅ ডিপোজিট রিকোয়েস্ট জমা হয়েছে',
@@ -176,7 +176,6 @@ export async function renderPayPage(name, ctx) {
         <div><h1>⬆️ উইথড্র <span class="muted" style="font-size:15px;font-weight:500">Withdraw</span></h1><p class="muted small">মেথড ও একাউন্ট নাম্বার দিন — রিকোয়েস্ট pending থাকবে, অ্যাডমিন approve করলে পেআউট হবে।</p></div>
         <div class="pay-balance">উপলব্ধ <b>${fmtMoney(bal)}</b></div>
       </div>
-      <div class="alert alert-demo mb-2"><span>🧪</span><div><strong>DEMO WITHDRAWAL:</strong> কোনো আসল পেআউট হয় না। রিকোয়েস্ট করলে অ্যামাউন্ট হোল্ড হয়; reject হলে ব্যালেন্সে ফেরত যায়।</div></div>
       <div class="card mb-2">
         <div class="card-title">১. পেমেন্ট মেথড <span class="sub">Method</span></div>
         <div id="wMethodCards">${methodCards(methods, selected.id)}</div>
@@ -208,7 +207,7 @@ export async function renderPayPage(name, ctx) {
         <div class="ps-row ps-total"><span>Net payout you receive</span><b>${fmtMoney(net)}</b></div>`;
     };
     const drawDetails = () => {
-      detailsEl.innerHTML = `<div class="row wrap gap-sm"><span class="badge badge-gold">Min ৳${fmtNum(Math.max(Number(selected.minAmount || 0), 200))}</span><span class="badge badge-gold">Max ৳${fmtNum(selected.maxAmount)}</span><span class="badge badge-amber">Fee ${selected.feePercent || 0}%</span><span class="badge badge-demo">DEMO</span></div>`;
+      detailsEl.innerHTML = `<div class="row wrap gap-sm"><span class="badge badge-gold">Min ৳${fmtNum(Math.max(Number(selected.minAmount || 0), 200))}</span><span class="badge badge-gold">Max ৳${fmtNum(selected.maxAmount)}</span><span class="badge badge-amber">Fee ${selected.feePercent || 0}%</span></div>`;
       amountInput.min = Math.max(Number(selected.minAmount || 0), 200); amountInput.max = selected.maxAmount;
       drawSummary();
     };

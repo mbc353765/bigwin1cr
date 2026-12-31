@@ -1071,7 +1071,7 @@ function publicPaymentMethods() {
   return (store.getState().settings.paymentMethods || []).filter((m) => m.enabled).map((m) => ({
     id: m.id, name: m.name, nameBn: m.nameBn || '', icon: m.icon || '💳', color: m.color || '#7c5cff',
     accountType: m.accountType || '', accountNumber: m.accountNumber || '', minAmount: m.minAmount, maxAmount: m.maxAmount,
-    bonusPercent: m.bonusPercent || 0, feePercent: m.feePercent || 0, instructions: m.instructions || '', demo: true,
+    bonusPercent: m.bonusPercent || 0, feePercent: m.feePercent || 0, instructions: m.instructions || '',
   }));
 }
 
@@ -1090,7 +1090,8 @@ app.post('/api/payments/deposit', requirePlayer, (req, res) => {
   const maxA = Math.min(Number(method.maxAmount || 500000), Number(lim.maxDeposit ?? 500000));
   if (!Number.isFinite(amount) || amount < minA) return res.status(400).json({ ok: false, error: 'invalid_amount', message: `Minimum deposit is ${minA} BDT` });
   if (amount > maxA) return res.status(400).json({ ok: false, error: 'invalid_amount', message: `Maximum deposit is ${maxA} BDT` });
-  if (!DEMO_MODE) return res.status(503).json({ ok: false, error: 'live_deposit_unavailable', message: 'Live deposits require a connected payment gateway. No live payment was created.' });
+  const trxId = String(body.trxId || '').trim().slice(0, 80);
+  if (!DEMO_MODE && !trxId) return res.status(400).json({ ok: false, error: 'trx_required', message: 'Transaction ID (TrxID) is required' });
   const bonusPercent = Number(method.bonusPercent) || 0;
   const feePercent = Number(method.feePercent) || 0;
   const bonusAmount = round2(amount * bonusPercent / 100);
@@ -1101,13 +1102,14 @@ app.post('/api/payments/deposit', requirePlayer, (req, res) => {
     id: store.nextId('TX'), playerId: req.player.id, type: 'deposit', amount, status: 'pending',
     method: method.name, methodId: method.id, ref: 'DEP-' + crypto.randomBytes(3).toString('hex').toUpperCase(),
     accountNumber: String(body.senderNumber || '').trim().slice(0, 60) || null, payTo: method.accountNumber || null,
+    trxId: trxId || null,
     bonusPercent, bonusAmount, feePercent, feeAmount, netAmount,
     note: DEMO_MODE ? 'Demo deposit — awaiting admin verification' : 'Awaiting admin verification',
     createdAt: at, processedAt: null, processedBy: null, demo: DEMO_MODE,
     timeline: [{ status: 'pending', at, by: 'player:' + req.player.username, note: `Deposit request submitted via ${method.name}` }],
   };
   s.transactions.unshift(txn);
-  store.addAudit('player:' + req.player.username, 'payment_deposit_request', `${txn.id} ${amount} BDT via ${method.name} (bonus ${bonusPercent}%)`);
+  store.addAudit('player:' + req.player.username, 'payment_deposit_request', `${txn.id} ${amount} BDT via ${method.name} (bonus ${bonusPercent}%)${trxId ? ' TrxID ' + trxId : ''}`);
   store.save();
   res.json({ ok: true, data: { transaction: txn, balance: round2(req.player.balance), demo: DEMO_MODE } });
 });

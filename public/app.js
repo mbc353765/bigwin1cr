@@ -1,5 +1,5 @@
 /* BigWin1CR — player-facing SPA (vanilla JS, hash router) */
-import { renderPayPage } from './pay.js?v=7';
+import { renderPayPage } from './pay.js?v=8';
 import { renderBonuses } from './bonuses.js?v=6';
 import { bwShell, bwCard, bindCards, renderHomeLobby, initHome, paintBalance, recordRecent, providerLogoCode, providerBrand, bwIcon } from './home.js?v=15';
 import { renderVipPage, initVipBadge, refreshVipBadge } from './vip.js?v=7';
@@ -710,15 +710,16 @@ async function renderWallet() {
         </div>
         <div class="card">
           <div class="panel-head"><h3>💳 ডিপোজিট / Deposit</h3><span class="badge">সর্বনিম্ন ${fmtMoney(d.minDeposit, 0)}</span></div>
-          ${demo ? `<div class="alert alert-demo mb-2"><span>🧪</span><div><strong>Demo deposit:</strong> ডেমো মোডে ডিপোজিট সঙ্গে সঙ্গে ডেমো ব্যালেন্সে যোগ হয়। লাইভ মোডে পেমেন্ট গেটওয়ে দরকার — কোনো আসল পেমেন্ট তৈরি হয় না।</div></div>` : `<div class="alert alert-warn mb-2"><span>⚠️</span><div>লাইভ মোডে ডিপোজিটের জন্য পেমেন্ট গেটওয়ে সংযুক্ত নেই।</div></div>`}
+          ${demo ? `<div class="alert alert-demo mb-2"><span>🧪</span><div><strong>Demo deposit:</strong> ডেমো মোডে ডিপোজিট সঙ্গে সঙ্গে ডেমো ব্যালেন্সে যোগ হয়।</div></div>
           <form id="depositForm" class="col">
             <div class="field"><label>পরিমাণ / Amount (৳)</label>
               <div class="input-group"><span class="prefix">৳</span><input class="input" name="amount" type="number" min="${d.minDeposit}" step="50" placeholder="যেমন 1000" required /></div>
               <div class="quick-amounts">${[500, 1000, 2000, 5000, 10000].map((a) => `<button type="button" class="chip" data-quick="${a}">৳${fmtNum(a)}</button>`).join('')}</div>
             </div>
             <div class="field"><label>মেথড / Method</label><select class="select" name="method">${methods.map((m) => `<option>${m}</option>`).join('')}</select></div>
-            <button class="btn btn-primary btn-block" type="submit" ${demo ? '' : 'disabled'}>⬇️ ডিপোজিট করুন</button>
-          </form>
+            <button class="btn btn-primary btn-block" type="submit">⬇️ ডিপোজিট করুন</button>
+          </form>` : `<div class="alert mb-2"><span>💳</span><div><strong>লাইভ ডিপোজিট:</strong> bKash / Nagad নাম্বারে Send Money করে TrxID সহ রিকোয়েস্ট পাঠান। অ্যাডমিন যাচাই করলে ব্যালেন্স যোগ হবে। সর্বনিম্ন ${fmtMoney(d.minDeposit, 0)}।</div></div>
+          <a class="btn btn-primary btn-block" href="#/deposit">⬇️ ডিপোজিট করুন</a>`}
         </div>
       </div>
       <div class="col gap-lg">

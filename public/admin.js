@@ -381,7 +381,7 @@ async function renderDashboard() {
       <div class="stat-card" style="--accent:#f43f5e"><span class="icon">⬆️</span><div class="label">উইথড্র · Withdrawals</div><div class="value red">${fmtMoney(t.withdrawals)}</div><div class="foot">${t.pendingWithdrawalsCount} pending (${fmtMoney(t.pendingWithdrawalsAmount)})</div></div>
       <div class="stat-card" style="--accent:#f5b942"><span class="icon">📈</span><div class="label">GGR (bet − win)</div><div class="value gold">${fmtMoney(t.ggr)}</div><div class="foot">Wagered ${fmtMoney(t.totalBet)} · won ${fmtMoney(t.totalWin)}</div></div>
       <div class="stat-card" style="--accent:#22d3ee"><span class="icon">🏦</span><div class="label">ফি রেভিনিউ · Fee (${d.feeRate}%)</div><div class="value cyan">${fmtMoney(t.fee)}</div><div class="foot">${d.feeRate}% of positive daily GGR</div></div>
-      <div class="stat-card" style="--accent:#a78bfa"><span class="icon">💼</span><div class="label">ওয়ালেট লায়াবিলিটি</div><div class="value">${fmtMoney(t.walletLiability)}</div><div class="foot">Sum of all player balances (demo)</div></div>
+      <div class="stat-card" style="--accent:#a78bfa"><span class="icon">💼</span><div class="label">ওয়ালেট লায়াবিলিটি</div><div class="value">${fmtMoney(t.walletLiability)}</div><div class="foot">Sum of all player balances</div></div>
       <div class="stat-card" style="--accent:#fb923c"><span class="icon">⏳</span><div class="label">পেন্ডিং ডিপোজিট</div><div class="value">${fmtMoney(t.pendingDepositsAmount)}</div><div class="foot">${t.pendingDepositsCount} awaiting verification</div></div>
       <div class="stat-card" style="--accent:#4ade80"><span class="icon">🎯</span><div class="label">রাউন্ড · Rounds</div><div class="value">${fmtNum(t.rounds)}</div><div class="foot">Avg bet ${fmtMoney(t.avgBet ?? (t.rounds ? t.totalBet / t.rounds : 0), 0)}</div></div>
       <div class="stat-card" style="--accent:#a78bfa"><span class="icon">🧮</span><div class="label">NGR (after bonus)</div><div class="value violet">${fmtMoney(t.ngr ?? t.ggr)}</div><div class="foot">GGR − bonus ${fmtMoney(t.bonus || 0)}</div></div>
@@ -1364,11 +1364,10 @@ async function renderSettings() {
           <div class="kv-row"><span>Last game sync</span><b>${d.lastSync ? (d.lastSync.ok ? `✅ ${esc(fmtDate(d.lastSync.at))} · ${fmtNum(d.lastSync.games)} games · ${fmtNum(d.lastSync.providers)} providers` : `❌ ${esc(fmtDate(d.lastSync.at))} · ${esc(d.lastSync.code || d.lastSync.error || 'error')}`) : '—'}</b></div>
           <div class="kv-row"><span>Sync message</span><b>${esc(d.lastSync ? (d.lastSync.ok ? (d.lastSync.msg || '—') : (d.lastSync.msg || '—')) : '—')}</b></div>
           <div class="kv-row"><span>Catalog source</span><b>${esc(d.catalogSource || 'demo')}${d.lastSync?.trigger ? ` · ${esc(d.lastSync.trigger)}` : ''}</b></div>
-          <div class="alert mt-2 small"><span>ℹ️</span><div>লাইভ রিকোয়েস্ট V5 নিয়মে সাইন হয়: <span class="mono">HMAC-SHA256(merchantCode + timestamp + nonce + "HmacSHA256" + body)</span>। বর্তমানে Agsoft <span class="mono">C10003 (invalid request header)</span> ফেরত দেয় — অর্থাৎ এই ক্রেডেনশিয়ালের জন্য প্রয়োজনীয় header configuration (যেমন <span class="mono">X-CONTENT-PROCESSING-TYPE</span>-এর সঠিক মান) Agsoft থেকে নিশ্চিত করতে হবে। ততক্ষণ DEMO_MODE=true।</div></div>
           <div class="row wrap mt-2">
             <button class="btn btn-cyan btn-sm" id="probeBtn">🔎 এখনই প্রোব করুন</button>
             <button class="btn btn-cyan btn-sm" id="syncSettingsBtn">🔄 Sync games from Agsoft</button>
-            <button class="btn btn-danger btn-sm" id="resetDemoBtn" ${isSuper() ? '' : 'disabled title="Super admin only"'}>♻️ ডেমো ডেটা রিসেট</button>
+            ${d.demoMode ? `<button class="btn btn-danger btn-sm" id="resetDemoBtn" ${isSuper() ? '' : 'disabled title="Super admin only"'}>♻️ ডেমো ডেটা রিসেট</button>` : ''}
           </div>
         </div>
         <div class="card">
@@ -2011,7 +2010,7 @@ async function renderAudit() {
 async function renderPaymentMethods() {
   const methods = (await api('/admin/payment-methods')).data;
   const content = `
-    <div class="alert alert-demo mb-2"><span>🧪</span><div><strong>Demo payment methods:</strong> এখানে যা সেট করবেন প্লেয়ার <span class="mono">#/deposit</span> ও <span class="mono">#/withdraw</span> পেজ সঙ্গে সঙ্গে তা পড়বে। সব লেনদেন ডেমো — কোনো আসল পেমেন্ট গেটওয়ে নেই।</div></div>
+    <div class="alert mb-2"><span>💳</span><div><strong>Live payment methods:</strong> এখানে যা সেট করবেন প্লেয়ার <span class="mono">#/deposit</span> ও <span class="mono">#/withdraw</span> পেজ সঙ্গে সঙ্গে তা পড়বে। ডিপোজিট/উইথড্র রিকোয়েস্ট অ্যাডমিন অনুমোদনের পর সম্পন্ন হয়।</div></div>
     <div class="promo-admin-grid">
       ${methods.map((m) => `<div class="card tight">
         <div class="row between wrap mb-1">
