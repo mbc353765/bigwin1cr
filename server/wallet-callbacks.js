@@ -461,11 +461,13 @@ function handleWin(req, res) {
   const g = findGame(s, gameCode);
   const gameName = g?.name || gameCode || 'Agsoft game';
 
-  const betEntry = findBetEntry(s, { betId, roundId, txnId: rawTxnId });
+  // Each bet_win callback is one bet (unique betId/transactionId). Fish/multi-bet games
+  // send many bets under the same roundId, so never match a previous bet by roundId here.
+  const betEntry = findBetEntry(s, { betId, txnId: rawTxnId });
   let betRow = betEntry?.betRowId ? s.bets.find((b) => b.id === betEntry.betRowId) : null;
   if (!betRow) {
     betRow = s.bets.find((b) => b.source === 'agsoft'
-      && ((betId && b.agsoftBetId === betId) || (roundId && b.agsoftRoundId === roundId)));
+      && ((betId && b.agsoftBetId === betId) || (rawTxnId && b.agsoftTransactionId === rawTxnId)));
   }
 
   // Single-wallet games (slots, fish, etc.) send betAmount together with the win callback
