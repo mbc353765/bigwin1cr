@@ -456,9 +456,6 @@ function handleWin(req, res) {
     return res.status(200).json(existing.result);
   }
 
-  const balBefore = playerBalanceMinor(player);
-  const newBal = balBefore + winMinor;
-  setPlayerBalanceMinor(player, newBal);
   const at = nowIso();
   const settledAt = isoTime(pick(body, SETTLED_TIME_KEYS), at);
   const g = findGame(s, gameCode);
@@ -470,6 +467,44 @@ function handleWin(req, res) {
     betRow = s.bets.find((b) => b.source === 'agsoft'
       && ((betId && b.agsoftBetId === betId) || (roundId && b.agsoftRoundId === roundId)));
   }
+
+  // Single-wallet games (slots, fish, etc.) send betAmount together with the win callback
+  // and never call /wallet/bet separately. Debit the bet once per round unless a separate
+  // bet callback already debited it (or a previous win callback for this round did).
+  const payloadBetMinor = toMinor(pick(body, BET_AMOUNT_KEYS));
+  const betAmountMinor = payloadBetMinor !== null && payloadBetMinor > 0
+    ? payloadBetMinor
+    : (betRow ? (toMinor(betRow.betAmount ?? 0) ?? 0) : 0);
+  const betAlreadyDebited = !!betEntry || !!(betRow && betRow.agsoftBetDebited);
+  const debitMinor = betAlreadyDebited ? 0 : betAmountMinor;
+
+  const balBefore = playerBalanceMinor(player);
+  const newBal = balBefore - debitMinor + winMinor;
+  setPlayerBalanceMinor(player, newBal);
+
+  let betDebitTxn = null;
+  if (debitMinor > 0) {
+    betDebitTxn = {
+      id: store.nextId('TX'),
+      playerId: player.id,
+      type: 'bet',
+      amount: Number(fromMinor(debitMinor)),
+      status: 'completed',
+      method: gameName,
+      ref: roundId || betId || rawTxnId || key,
+      note: `Agsoft wallet/win bet debit${betId ? ' betId=' + betId : ''}${gameCode ? ' game=' + gameCode : ''}`,
+      createdAt: isoTime(pick(body, BET_TIME_KEYS), at),
+      processedAt: at,
+      processedBy: 'agsoft',
+      demo: false,
+      source: 'agsoft',
+      agsoftTxnId: rawTxnId || null,
+      agsoftBetId: betId || null,
+      agsoftRoundId: roundId || null,
+    };
+    s.transactions.unshift(betDebitTxn);
+  }
+
   if (betRow) {
     const prevWinMinor = toMinor(betRow.winAmount ?? 0) ?? 0;
     const nextWinMinor = prevWinMinor + winMinor;
@@ -477,11 +512,11 @@ function handleWin(req, res) {
     const rowBetMinor = toMinor(betRow.betAmount ?? 0) ?? 0;
     betRow.multiplier = rowBetMinor > 0 ? round2(Number(fromMinor(nextWinMinor)) / Number(fromMinor(rowBetMinor))) : (betRow.multiplier || 0);
     betRow.settledAt = settledAt;
+    if (debitMinor > 0) betRow.agsoftBetDebited = true;
     if (rawTxnId) betRow.lastAgsoftTransactionId = rawTxnId;
     if (type) betRow.lastWinType = type;
   } else {
-    const payloadBetMinor = toMinor(pick(body, BET_AMOUNT_KEYS));
-    const safeBetMinor = payloadBetMinor !== null && payloadBetMinor > 0 ? payloadBetMinor : 0;
+    const safeBetMinor = betAmountMinor;
     betRow = {
       id: store.nextId('BT'),
       roundId: roundId || ('AGR-' + crypto.randomBytes(3).toString('hex').toUpperCase()),
@@ -500,6 +535,7 @@ function handleWin(req, res) {
       agsoftBetId: betId || null,
       agsoftRoundId: roundId || null,
       agsoftTransactionId: rawTxnId || null,
+      agsoftBetDebited: debitMinor > 0 || betAlreadyDebited,
     };
     s.bets.unshift(betRow);
   }
@@ -543,14 +579,16 @@ function handleWin(req, res) {
     amountMinor: winMinor,
     betRowId: betRow.id,
     txnId: winTxn?.id || null,
+    betDebitMinor: debitMinor,
+    betDebitTxnId: betDebitTxn?.id || null,
     balanceMinor: newBal,
     at,
     result: payload,
   };
   storeProcessed(s, key, 'win', entry);
 
-  recordCallback(s, { kind, path: req.path, keys, playerId: rawPlayerId, playerFound: true, playerRowId: player.id, amount: amountStr, transactionId: rawTxnId || key, betId, roundId, type, status: 'ok', code: payload.code, msg: 'credited', balance: payload.data.balance });
-  saveWithAudit('agsoft_callback_win', `${player.id} +${amountStr} (${type}) txn=${rawTxnId || key} balance=${payload.data.balance}`);
+  recordCallback(s, { kind, path: req.path, keys, playerId: rawPlayerId, playerFound: true, playerRowId: player.id, amount: amountStr, betDebit: debitMinor > 0 ? fromMinor(debitMinor) : null, transactionId: rawTxnId || key, betId, roundId, type, status: 'ok', code: payload.code, msg: debitMinor > 0 ? 'bet debited + win credited' : 'credited', balance: payload.data.balance });
+  saveWithAudit('agsoft_callback_win', `${player.id} ${debitMinor > 0 ? '-' + fromMinor(debitMinor) + ' +' : '+'}${amountStr} (${type}) txn=${rawTxnId || key} balance=${payload.data.balance}`);
   return res.status(200).json(payload);
 }
 
