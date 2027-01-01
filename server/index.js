@@ -2028,6 +2028,10 @@ app.put('/api/admin/settings', requireSuperAdmin, (req, res) => {
   const s = store.getState();
   const body = req.body || {};
   const changes = [];
+  if (body.agsoftWalletId !== undefined) { s.settings.agsoftWalletId = String(body.agsoftWalletId).trim().slice(0, 40); changes.push('agsoftWalletId=' + s.settings.agsoftWalletId); }
+  if (body.agsoftWalletBalanceBdt !== undefined) { const w = Number(body.agsoftWalletBalanceBdt); if (Number.isFinite(w) && w >= 0) { s.settings.agsoftWalletBalanceBdt = round2(w); changes.push('agsoftWalletBalanceBdt=' + s.settings.agsoftWalletBalanceBdt); } }
+  if (body.agsoftMinBalanceUsd !== undefined) { const w = Number(body.agsoftMinBalanceUsd); if (Number.isFinite(w) && w >= 0) { s.settings.agsoftMinBalanceUsd = round2(w); changes.push('agsoftMinBalanceUsd=' + s.settings.agsoftMinBalanceUsd); } }
+  if (body.agsoftWalletNote !== undefined) { s.settings.agsoftWalletNote = String(body.agsoftWalletNote).slice(0, 300); changes.push('agsoftWalletNote'); }
   if (body.usdRate !== undefined) {
     const u = Number(body.usdRate);
     if (!Number.isFinite(u) || u <= 0 || u > 10000) return res.status(400).json({ ok: false, error: 'invalid_usd_rate' });
@@ -2453,6 +2457,13 @@ app.get('/api/admin/agsoft/overview', requireAdmin, (req, res) => {
       gamesTotal: s.games.length,
       agsoftGamesTotal: s.games.filter((g) => g.source === 'agsoft').length,
       lastProbe: liveProbeState(),
+      settlementWallet: {
+        walletId: s.settings.agsoftWalletId || '5785',
+        balanceBdt: Number(s.settings.agsoftWalletBalanceBdt ?? 9614.825),
+        minBalanceUsd: Number(s.settings.agsoftMinBalanceUsd ?? 50),
+        usdRate: Number(s.settings.usdRate) || 125.4564,
+        note: s.settings.agsoftWalletNote || 'Agsoft Merchant Game Wallet (Business-Type 1, BDT) — ৬% GGR ফি ও সেটেলমেন্ট এখান থেকেই কাটে।',
+      },
     },
   });
 });

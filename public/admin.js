@@ -1077,6 +1077,21 @@ async function renderAgsoftControl() {
           <div class="kv-row"><span>Currency</span><b>${esc(merchant.currency || '—')}</b></div>
           <div class="kv-row"><span>Content processing type</span><b class="mono">${esc(merchant.contentProcessingType || '—')}</b></div>
         </div>
+        ${(() => {
+          const sw = ov.settlementWallet || {};
+          const balUsd = (Number(sw.balanceBdt) || 0) / (Number(sw.usdRate) || 125.4564);
+          const minUsd = Number(sw.minBalanceUsd) || 0;
+          const ok = balUsd >= minUsd;
+          return `<div class="card">
+          <div class="panel-head"><h3>💵 Agsoft USD Settlement Wallet</h3><span class="badge ${ok ? 'badge-green' : 'badge-red'}">${ok ? 'OK' : 'LOW BALANCE'}</span></div>
+          <div class="kv-row"><span>Wallet</span><b>Merchant Game Wallet · ID <span class="mono">${esc(sw.walletId || '—')}</span></b></div>
+          <div class="kv-row"><span>Wallet balance</span><b>${fmtMoney(sw.balanceBdt || 0)} · <span class="text-cyan">$${fmtNum(balUsd)}</span></b></div>
+          <div class="kv-row"><span>Minimum to keep</span><b>$${fmtNum(minUsd)} <span class="muted small">(${fmtMoney(minUsd * (Number(sw.usdRate) || 125.4564))})</span></b></div>
+          <div class="kv-row"><span>USD rate</span><b>1 USD = ৳${esc(sw.usdRate || 125.4564)}</b></div>
+          <div class="kv-row"><span>Shortfall</span><b class="${ok ? 'green' : 'red'}">${ok ? '—' : '$' + fmtNum(minUsd - balUsd)}</b></div>
+          <p class="muted small" style="margin:8px 0 0">${esc(sw.note || '')} Settings থেকে wallet ID, ব্যালেন্স ও minimum USD আপডেট করা যায়।</p>
+        </div>`;
+        })()}
         <div class="card">
           <div class="panel-head"><h3>💰 Live Agsoft Wallet Balance</h3><span class="badge ${wallet?.available ? 'badge-green' : 'badge-amber'}">${wallet?.available ? 'LIVE' : 'UNAVAILABLE'}</span></div>
           <div class="row wrap mb-1" style="gap:8px">
@@ -1336,6 +1351,9 @@ async function renderSettings() {
             <div class="row wrap" style="gap:12px">
               <div class="field grow"><label>Agsoft রেভিনিউ শেয়ার / Fee rate (% of GGR)</label><input class="input" name="feeRate" type="number" step="0.01" min="0" max="30" value="${esc(d.feeRate)}" /></div>
               <div class="field grow"><label>USD রেট / USD rate (৳ per USD)</label><input class="input" name="usdRate" type="number" step="0.0001" min="1" value="${esc(d.usdRate || 125.4564)}" /></div>
+              <div class="field grow"><label>Agsoft Wallet ID</label><input class="input" name="agsoftWalletId" value="${esc(d.agsoftWalletId || '5785')}" /></div>
+              <div class="field grow"><label>Agsoft Wallet ব্যালেন্স (৳)</label><input class="input" name="agsoftWalletBalanceBdt" type="number" step="0.01" min="0" value="${esc(d.agsoftWalletBalanceBdt ?? 9614.825)}" /></div>
+              <div class="field grow"><label>Agsoft Wallet Minimum (USD)</label><input class="input" name="agsoftMinBalanceUsd" type="number" step="1" min="0" value="${esc(d.agsoftMinBalanceUsd ?? 50)}" /></div>
               <div class="field grow"><label>ওয়ালেট মোড / Wallet mode</label><select class="select" name="walletMode">
                 <option value="single" ${d.walletMode === 'single' ? 'selected' : ''}>Single wallet (একক ওয়ালেট)</option>
                 <option value="transfer" ${d.walletMode === 'transfer' ? 'selected' : ''}>Transfer wallet (ট্রান্সফার)</option>
@@ -1392,7 +1410,7 @@ async function renderSettings() {
     const fd = new FormData(e.target);
     const btn = $('#saveSettings'); btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> সেভ হচ্ছে…';
     try {
-      const body = { feeRate: Number(fd.get('feeRate')), usdRate: Number(fd.get('usdRate')), walletMode: fd.get('walletMode'), node: fd.get('node'), minDeposit: Number(fd.get('minDeposit')), maxWithdraw: Number(fd.get('maxWithdraw')), maintenance: fd.get('maintenance') === 'on', maintenanceMessage: fd.get('maintenanceMessage') || '' };
+      const body = { feeRate: Number(fd.get('feeRate')), usdRate: Number(fd.get('usdRate')), agsoftWalletId: fd.get('agsoftWalletId') || '5785', agsoftWalletBalanceBdt: Number(fd.get('agsoftWalletBalanceBdt')), agsoftMinBalanceUsd: Number(fd.get('agsoftMinBalanceUsd')), walletMode: fd.get('walletMode'), node: fd.get('node'), minDeposit: Number(fd.get('minDeposit')), maxWithdraw: Number(fd.get('maxWithdraw')), maintenance: fd.get('maintenance') === 'on', maintenanceMessage: fd.get('maintenanceMessage') || '' };
       const opPw = fd.get('operatorPassword');
       if (opPw) body.operatorPassword = opPw;
       const r = (await api('/admin/settings', { method: 'PUT', body })).data;
