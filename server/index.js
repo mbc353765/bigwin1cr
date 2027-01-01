@@ -1035,6 +1035,7 @@ app.get('/api/wallet', requirePlayer, (req, res) => {
       minDeposit: s.settings.minDeposit,
       minWithdraw: s.settings.minWithdraw ?? 200,
       maxWithdraw: s.settings.maxWithdraw,
+      todayWithdrawals: s.transactions.filter((t) => t.playerId === req.player.id && t.type === 'withdrawal' && dayKey(t.createdAt) === dayKey(nowIso())).length,
       stats: playerStats(req.player.id),
       transactions: txns,
       demo: DEMO_MODE,
@@ -1096,7 +1097,51 @@ function publicPaymentMethods() {
 }
 
 app.get('/api/payment-methods', requirePlayer, (req, res) => {
-  res.json({ ok: true, data: { methods: publicPaymentMethods(), demo: DEMO_MODE } });
+  const s = store.getState();
+  const lim = req.player.limits || {};
+  const limits = {
+    minDeposit: Number(lim.minDeposit ?? s.settings.minDeposit ?? 100),
+    maxDeposit: Number(lim.maxDeposit ?? 500000),
+    minWithdraw: Number(lim.minWithdraw ?? s.settings.minWithdraw ?? 200),
+    maxWithdraw: Number(lim.maxWithdraw ?? s.settings.maxWithdraw ?? 50000),
+    dailyWithdrawLimit: Number(lim.dailyWithdrawLimit ?? 100000),
+  };
+  res.json({ ok: true, data: { methods: publicPaymentMethods(), limits, demo: DEMO_MODE } });
+});
+
+/* Bound payout accounts (max 2 per enabled payment method) */
+app.get('/api/wallet/payout-accounts', requirePlayer, (req, res) => {
+  const accounts = Array.isArray(req.player.payoutAccounts) ? req.player.payoutAccounts : [];
+  res.json({ ok: true, data: { accounts } });
+});
+
+app.post('/api/wallet/payout-accounts', requirePlayer, (req, res) => {
+  const s = store.getState();
+  const body = req.body || {};
+  const method = (s.settings.paymentMethods || []).find((m) => m.id === body.methodId);
+  if (!method || !method.enabled) return res.status(400).json({ ok: false, error: 'invalid_method', message: 'Payment method unavailable' });
+  let accountNumber = String(body.accountNumber || '').trim().replace(/[\s\-()]/g, '').slice(0, 80);
+  if (accountNumber.startsWith('+880')) accountNumber = '0' + accountNumber.slice(4);
+  else if (accountNumber.startsWith('880') && accountNumber.length === 13) accountNumber = '0' + accountNumber.slice(3);
+  const mobile = /bkash|nagad|rocket/i.test(`${method.id} ${method.name}`);
+  if (mobile) {
+    if (!/^01[3-9]\d{8}$/.test(accountNumber)) return res.status(400).json({ ok: false, error: 'invalid_account', message: 'সঠিক মোবাইল নাম্বার দিন (যেমন 01712345678)' });
+  } else if (accountNumber.length < 4) {
+    return res.status(400).json({ ok: false, error: 'invalid_account', message: 'সঠিক একাউন্ট নাম্বার দিন' });
+  }
+  req.player.payoutAccounts = Array.isArray(req.player.payoutAccounts) ? req.player.payoutAccounts : [];
+  const list = req.player.payoutAccounts;
+  if (list.some((a) => a.methodId === method.id && a.accountNumber === accountNumber)) {
+    return res.status(400).json({ ok: false, error: 'account_exists', message: 'এই নাম্বার আগে থেকেই যোগ করা আছে' });
+  }
+  if (list.filter((a) => a.methodId === method.id).length >= 2) {
+    return res.status(400).json({ ok: false, error: 'account_limit', message: 'এই মেথডে সর্বোচ্চ ২টি নাম্বার যোগ করা যাবে' });
+  }
+  const acc = { id: 'PA' + crypto.randomBytes(4).toString('hex').toUpperCase(), methodId: method.id, accountNumber, addedAt: nowIso() };
+  list.push(acc);
+  store.addAudit('player:' + req.player.username, 'payout_account_add', `${method.name} ${accountNumber.slice(0, 3)}***${accountNumber.slice(-3)}`);
+  store.save();
+  res.json({ ok: true, data: { account: acc, accounts: list } });
 });
 
 app.post('/api/payments/deposit', requirePlayer, (req, res) => {

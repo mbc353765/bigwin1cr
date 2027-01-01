@@ -1,5 +1,5 @@
 /* BigWin1CR — player-facing SPA (vanilla JS, hash router) */
-import { renderPayPage } from './pay.js?v=8';
+import { renderPayPage } from './pay.js?v=9';
 import { renderBonuses } from './bonuses.js?v=6';
 import { bwShell, bwCard, bindCards, renderHomeLobby, initHome, paintBalance, recordRecent, providerLogoCode, providerBrand, bwIcon } from './home.js?v=16';
 import { renderVipPage, initVipBadge, refreshVipBadge } from './vip.js?v=7';
