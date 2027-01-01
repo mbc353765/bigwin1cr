@@ -559,7 +559,7 @@ function computeDashboard(q = {}) {
   const labels = [];
   for (let i = 0; i < days; i++) labels.push(new Date(new Date(startKey + 'T00:00:00.000Z').getTime() + i * 86400000).toISOString().slice(0, 10));
   if (!labels.includes(endKey)) labels[labels.length - 1] = endKey;
-  const series = labels.map((date) => ({ date, deposits: 0, withdrawals: 0, bonus: 0, bets: 0, wins: 0, ggr: 0, fee: 0, ngr: 0, netCashFlow: 0, rounds: 0, newPlayers: 0, activePlayers: 0 }));
+  const series = labels.map((date) => ({ date, deposits: 0, withdrawals: 0, bonus: 0, bets: 0, wins: 0, ggr: 0, fee: 0, agsoftFee: 0, ngr: 0, netProfit: 0, netCashFlow: 0, rounds: 0, newPlayers: 0, activePlayers: 0 }));
   const byDate = new Map(series.map((x) => [x.date, x]));
   const activeByDate = new Map(series.map((x) => [x.date, new Set()]));
 
@@ -584,7 +584,9 @@ function computeDashboard(q = {}) {
   for (const row of series) {
     row.ggr = round2(row.bets - row.wins);
     row.fee = round2(Math.max(0, row.ggr) * feeRate / 100);
-    row.ngr = round2(row.ggr - row.bonus);
+    row.agsoftFee = row.fee;
+    row.ngr = round2(row.ggr - row.fee - row.bonus);
+    row.netProfit = row.ngr;
     row.netCashFlow = round2(row.deposits - row.withdrawals);
     row.activePlayers = activeByDate.get(row.date)?.size || 0;
   }
@@ -616,8 +618,10 @@ function computeDashboard(q = {}) {
     totalBet,
     totalWin,
     ggr,
-    ngr: round2(ggr - bonus),
+    ngr: round2(ggr - fee - bonus),
     fee,
+    agsoftFee: fee,
+    netProfit: round2(ggr - fee - bonus),
     rounds: bets.length,
     avgBet: bets.length ? round2(totalBet / bets.length) : 0,
     playerWinRate: totalBet > 0 ? round2((totalWin / totalBet) * 100) : 0,
@@ -627,7 +631,7 @@ function computeDashboard(q = {}) {
     pendingDepositsCount: s.transactions.filter((t) => t.type === 'deposit' && t.status === 'pending').length,
     pendingDepositsAmount: round2(s.transactions.filter((t) => t.type === 'deposit' && t.status === 'pending').reduce((a, t) => a + t.amount, 0)),
     walletLiability: round2(s.players.reduce((a, p) => a + p.balance, 0)),
-    netRevenue: round2(ggr - bonus),
+    netRevenue: round2(ggr - fee - bonus),
   };
 
   // Category, provider and game breakdowns within the window
@@ -1811,6 +1815,8 @@ app.get('/api/admin/reports', requireAdmin, (req, res) => {
   const deposits = round2(txns.filter((t) => t.type === 'deposit' && t.status === 'completed').reduce((a, t) => a + t.amount, 0));
   const withdrawals = round2(txns.filter((t) => t.type === 'withdrawal' && t.status === 'completed').reduce((a, t) => a + t.amount, 0));
   const bonus = round2(txns.filter((t) => t.type === 'bonus' && t.status === 'completed').reduce((a, t) => a + t.amount, 0));
+  const agsoftFee = round2(Math.max(0, ggr) * feeRate / 100);
+  const netProfit = round2(ggr - agsoftFee - bonus);
 
   const byGame = new Map();
   const byProvider = new Map();
@@ -1834,7 +1840,8 @@ app.get('/api/admin/reports', requireAdmin, (req, res) => {
     data: {
       range: { from: from.toISOString(), to: to.toISOString() },
       summary: {
-        rounds: bets.length, totalBet, totalWin, ggr, fee: round2(Math.max(0, ggr) * feeRate / 100),
+        rounds: bets.length, totalBet, totalWin, ggr, fee: agsoftFee, agsoftFee, netProfit,
+        ngr: netProfit,
         deposits, withdrawals, bonus, netCashFlow: round2(deposits - withdrawals - bonus),
         activePlayers: new Set(bets.map((b) => b.playerId)).size,
         feeRate, rtp: totalBet > 0 ? round2((totalWin / totalBet) * 100) : 0,
