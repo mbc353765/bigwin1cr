@@ -379,12 +379,12 @@ async function renderDashboard() {
       <div class="stat-card" style="--accent:#7c5cff"><span class="icon">👥</span><div class="label">মোট প্লেয়ার · Users</div><div class="value">${fmtNum(t.players)}</div><div class="foot">${fmtNum(t.activePlayers)} active · ${fmtNum(t.blockedPlayers)} blocked · +${fmtNum(t.newPlayers)} new</div></div>
       <div class="stat-card" style="--accent:#22c55e"><span class="icon">⬇️</span><div class="label">ডিপোজিট · Deposits</div><div class="value green">${fmtMoney(t.deposits)}</div><div class="foot">${fmtNum(t.rounds)} rounds in period · completed only</div></div>
       <div class="stat-card" style="--accent:#f43f5e"><span class="icon">⬆️</span><div class="label">উইথড্র · Withdrawals</div><div class="value red">${fmtMoney(t.withdrawals)}</div><div class="foot">${t.pendingWithdrawalsCount} pending (${fmtMoney(t.pendingWithdrawalsAmount)})</div></div>
-      <div class="stat-card" style="--accent:#f5b942"><span class="icon">📈</span><div class="label">GGR (bet − win)</div><div class="value gold">${fmtMoney(t.ggr)}</div><div class="foot">Wagered ${fmtMoney(t.totalBet)} · won ${fmtMoney(t.totalWin)}</div></div>
-      <div class="stat-card" style="--accent:#22d3ee"><span class="icon">🏦</span><div class="label">Agsoft ফি (${d.feeRate}%)</div><div class="value cyan">${fmtMoney(t.fee)}</div><div class="foot">Agsoft revenue share · ${d.feeRate}% of positive daily GGR</div></div>
+      <div class="stat-card" style="--accent:#f5b942"><span class="icon">📈</span><div class="label">GGR (bet − win)</div><div class="value gold">${fmtMoney(t.ggr)}</div><div class="foot">Wagered ${fmtMoney(t.totalBet)} · won ${fmtMoney(t.totalWin)} · $${fmtNum(t.ggrUsd || 0)}</div></div>
+      <div class="stat-card" style="--accent:#22d3ee"><span class="icon">🏦</span><div class="label">Agsoft ফি (${d.feeRate}%)</div><div class="value cyan">${fmtMoney(t.fee)}</div><div class="foot">Agsoft revenue share · ${d.feeRate}% of positive GGR · $${fmtNum(t.feeUsd || 0)}</div></div>
       <div class="stat-card" style="--accent:#a78bfa"><span class="icon">💼</span><div class="label">ওয়ালেট লায়াবিলিটি</div><div class="value">${fmtMoney(t.walletLiability)}</div><div class="foot">Sum of all player balances</div></div>
       <div class="stat-card" style="--accent:#fb923c"><span class="icon">⏳</span><div class="label">পেন্ডিং ডিপোজিট</div><div class="value">${fmtMoney(t.pendingDepositsAmount)}</div><div class="foot">${t.pendingDepositsCount} awaiting verification</div></div>
       <div class="stat-card" style="--accent:#4ade80"><span class="icon">🎯</span><div class="label">রাউন্ড · Rounds</div><div class="value">${fmtNum(t.rounds)}</div><div class="foot">Avg bet ${fmtMoney(t.avgBet ?? (t.rounds ? t.totalBet / t.rounds : 0), 0)}</div></div>
-      <div class="stat-card" style="--accent:#a78bfa"><span class="icon">🧮</span><div class="label">নিট লাভ · Net profit</div><div class="value violet">${fmtMoney(t.netProfit ?? t.ngr ?? t.ggr)}</div><div class="foot">GGR − Agsoft ফি ${fmtMoney(t.fee || 0)} − বোনাস ${fmtMoney(t.bonus || 0)}</div></div>
+      <div class="stat-card" style="--accent:#a78bfa"><span class="icon">🧮</span><div class="label">নিট লাভ · Net profit</div><div class="value violet">${fmtMoney(t.netProfit ?? t.ngr ?? t.ggr)}</div><div class="foot">GGR − Agsoft ফি ${fmtMoney(t.fee || 0)} − বোনাস ${fmtMoney(t.bonus || 0)} · $${fmtNum(t.netProfitUsd || 0)}</div></div>
       <div class="stat-card" style="--accent:#4ade80"><span class="icon">💵</span><div class="label">Net Cash Flow</div><div class="value ${(t.netCashFlow || 0) >= 0 ? 'green' : 'red'}">${fmtMoney(t.netCashFlow || 0)}</div><div class="foot">Deposits − withdrawals</div></div>
       <div class="stat-card" style="--accent:#fb923c"><span class="icon">🎯</span><div class="label">Player Win Rate</div><div class="value">${t.playerWinRate ?? 0}%</div><div class="foot">Active players ${fmtNum(t.activePlayers || 0)} · avg bet ${fmtMoney(t.avgBet || 0, 0)}</div></div>
     </div>
@@ -925,9 +925,9 @@ async function renderReports() {
     <div class="report-cards">
       <div class="report-card"><div class="r-label">মোট বেট · Total wagered</div><div class="r-val">${fmtMoney(s.totalBet)}</div></div>
       <div class="report-card"><div class="r-label">মোট উইন · Total won</div><div class="r-val">${fmtMoney(s.totalWin)}</div></div>
-      <div class="report-card"><div class="r-label">GGR (bet − win)</div><div class="r-val gold">${fmtMoney(s.ggr)}</div></div>
-      <div class="report-card"><div class="r-label">Agsoft ফি (${s.feeRate}%)</div><div class="r-val cyan">${fmtMoney(s.fee)}</div></div>
-      <div class="report-card"><div class="r-label">নিট লাভ (GGR − Agsoft ফি − বোনাস)</div><div class="r-val green">${fmtMoney(s.netProfit ?? (s.ggr - s.fee - s.bonus))}</div></div>
+      <div class="report-card"><div class="r-label">GGR (bet − win)</div><div class="r-val gold">${fmtMoney(s.ggr)}<div class="muted small">$${fmtNum(s.ggrUsd || 0)}</div></div></div>
+      <div class="report-card"><div class="r-label">Agsoft ফি (${s.feeRate}%)</div><div class="r-val cyan">${fmtMoney(s.fee)}<div class="muted small">$${fmtNum(s.agsoftFeeUsd || 0)}</div></div></div>
+      <div class="report-card"><div class="r-label">নিট লাভ (GGR − Agsoft ফি − বোনাস)</div><div class="r-val green">${fmtMoney(s.netProfit ?? (s.ggr - s.fee - s.bonus))}<div class="muted small">$${fmtNum(s.netProfitUsd || 0)}</div></div></div>
       <div class="report-card"><div class="r-label">ডিপোজিট / উইথড্র</div><div class="r-val">${fmtMoney(s.deposits, 0)} <span class="muted" style="font-size:14px">/</span> ${fmtMoney(s.withdrawals, 0)}</div></div>
       <div class="report-card"><div class="r-label">রাউন্ড / অ্যাকটিভ প্লেয়ার / RTP</div><div class="r-val">${fmtNum(s.rounds)} <span class="muted" style="font-size:14px">·</span> ${fmtNum(s.activePlayers)} <span class="muted" style="font-size:14px">·</span> ${s.rtp}%</div></div>
     </div>
@@ -1335,6 +1335,7 @@ async function renderSettings() {
           <form id="settingsForm" class="col">
             <div class="row wrap" style="gap:12px">
               <div class="field grow"><label>Agsoft রেভিনিউ শেয়ার / Fee rate (% of GGR)</label><input class="input" name="feeRate" type="number" step="0.01" min="0" max="30" value="${esc(d.feeRate)}" /></div>
+              <div class="field grow"><label>USD রেট / USD rate (৳ per USD)</label><input class="input" name="usdRate" type="number" step="0.0001" min="1" value="${esc(d.usdRate || 125.4564)}" /></div>
               <div class="field grow"><label>ওয়ালেট মোড / Wallet mode</label><select class="select" name="walletMode">
                 <option value="single" ${d.walletMode === 'single' ? 'selected' : ''}>Single wallet (একক ওয়ালেট)</option>
                 <option value="transfer" ${d.walletMode === 'transfer' ? 'selected' : ''}>Transfer wallet (ট্রান্সফার)</option>
@@ -1391,7 +1392,7 @@ async function renderSettings() {
     const fd = new FormData(e.target);
     const btn = $('#saveSettings'); btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> সেভ হচ্ছে…';
     try {
-      const body = { feeRate: Number(fd.get('feeRate')), walletMode: fd.get('walletMode'), node: fd.get('node'), minDeposit: Number(fd.get('minDeposit')), maxWithdraw: Number(fd.get('maxWithdraw')), maintenance: fd.get('maintenance') === 'on', maintenanceMessage: fd.get('maintenanceMessage') || '' };
+      const body = { feeRate: Number(fd.get('feeRate')), usdRate: Number(fd.get('usdRate')), walletMode: fd.get('walletMode'), node: fd.get('node'), minDeposit: Number(fd.get('minDeposit')), maxWithdraw: Number(fd.get('maxWithdraw')), maintenance: fd.get('maintenance') === 'on', maintenanceMessage: fd.get('maintenanceMessage') || '' };
       const opPw = fd.get('operatorPassword');
       if (opPw) body.operatorPassword = opPw;
       const r = (await api('/admin/settings', { method: 'PUT', body })).data;
@@ -1590,9 +1591,9 @@ async function renderGGR() {
       </div>
     </div>
     <div class="stat-grid mb-2">
-      <div class="stat-card" style="--accent:#f5b942"><span class="icon">📈</span><div class="label">GGR (bet − win)</div><div class="value gold">${fmtMoney(t.ggr)}</div><div class="foot">Wagered ${fmtMoney(t.totalBet)} · won ${fmtMoney(t.totalWin)}</div></div>
+      <div class="stat-card" style="--accent:#f5b942"><span class="icon">📈</span><div class="label">GGR (bet − win)</div><div class="value gold">${fmtMoney(t.ggr)}</div><div class="foot">Wagered ${fmtMoney(t.totalBet)} · won ${fmtMoney(t.totalWin)} · $${fmtNum(t.ggrUsd || 0)}</div></div>
       <div class="stat-card" style="--accent:#a78bfa"><span class="icon">🧮</span><div class="label">NGR (after bonus)</div><div class="value violet">${fmtMoney(t.ngr)}</div><div class="foot">GGR − bonus ${fmtMoney(t.bonus)}</div></div>
-      <div class="stat-card" style="--accent:#22d3ee"><span class="icon">🏦</span><div class="label">Agsoft ফি (${d.feeRate}%)</div><div class="value cyan">${fmtMoney(t.fee)}</div><div class="foot">Agsoft revenue share · ${d.feeRate}% of positive daily GGR</div></div>
+      <div class="stat-card" style="--accent:#22d3ee"><span class="icon">🏦</span><div class="label">Agsoft ফি (${d.feeRate}%)</div><div class="value cyan">${fmtMoney(t.fee)}</div><div class="foot">Agsoft revenue share · ${d.feeRate}% of positive GGR · $${fmtNum(t.feeUsd || 0)}</div></div>
       <div class="stat-card" style="--accent:#22c55e"><span class="icon">⬇️</span><div class="label">ডিপোজিট</div><div class="value green">${fmtMoney(t.deposits)}</div><div class="foot">Completed deposits in range</div></div>
       <div class="stat-card" style="--accent:#f43f5e"><span class="icon">⬆️</span><div class="label">উইথড্র</div><div class="value red">${fmtMoney(t.withdrawals)}</div><div class="foot">Completed withdrawals in range</div></div>
       <div class="stat-card" style="--accent:#4ade80"><span class="icon">💵</span><div class="label">Net Cash Flow</div><div class="value ${t.netCashFlow >= 0 ? 'green' : 'red'}">${fmtMoney(t.netCashFlow)}</div><div class="foot">Deposits − withdrawals</div></div>

@@ -400,6 +400,7 @@ export function buildSeed(now = new Date()) {
     settings: {
       node: 'asia',
       feeRate: 6,
+    usdRate: 125.4564,
       walletMode: 'single',
       currency: 'BDT',
       maintenance: false,

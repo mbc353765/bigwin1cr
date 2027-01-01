@@ -552,6 +552,7 @@ function computeDashboard(q = {}) {
   const s = store.getState();
   const { from, to, days } = typeof q === 'number' ? resolveRange({ days: String(q) }) : resolveRange(q);
   const feeRate = Number(s.settings.feeRate) || 0;
+  const usdRate = Number(s.settings.usdRate) || 125.4564;
 
   // Dhaka calendar date labels for the range.
   const startKey = new Date(from.getTime() + 6 * 3600 * 1000).toISOString().slice(0, 10);
@@ -559,7 +560,7 @@ function computeDashboard(q = {}) {
   const labels = [];
   for (let i = 0; i < days; i++) labels.push(new Date(new Date(startKey + 'T00:00:00.000Z').getTime() + i * 86400000).toISOString().slice(0, 10));
   if (!labels.includes(endKey)) labels[labels.length - 1] = endKey;
-  const series = labels.map((date) => ({ date, deposits: 0, withdrawals: 0, bonus: 0, bets: 0, wins: 0, ggr: 0, fee: 0, agsoftFee: 0, ngr: 0, netProfit: 0, netCashFlow: 0, rounds: 0, newPlayers: 0, activePlayers: 0 }));
+  const series = labels.map((date) => ({ date, deposits: 0, withdrawals: 0, bonus: 0, bets: 0, wins: 0, ggr: 0, ggrUsd: 0, fee: 0, agsoftFee: 0, feeUsd: 0, ngr: 0, netProfit: 0, netProfitUsd: 0, netCashFlow: 0, rounds: 0, newPlayers: 0, activePlayers: 0 }));
   const byDate = new Map(series.map((x) => [x.date, x]));
   const activeByDate = new Map(series.map((x) => [x.date, new Set()]));
 
@@ -587,6 +588,9 @@ function computeDashboard(q = {}) {
     row.agsoftFee = row.fee;
     row.ngr = round2(row.ggr - row.fee - row.bonus);
     row.netProfit = row.ngr;
+    row.ggrUsd = round2(row.ggr / usdRate);
+    row.feeUsd = round2(row.fee / usdRate);
+    row.netProfitUsd = round2(row.netProfit / usdRate);
     row.netCashFlow = round2(row.deposits - row.withdrawals);
     row.activePlayers = activeByDate.get(row.date)?.size || 0;
   }
@@ -622,6 +626,9 @@ function computeDashboard(q = {}) {
     fee,
     agsoftFee: fee,
     netProfit: round2(ggr - fee - bonus),
+    ggrUsd: round2(ggr / usdRate),
+    feeUsd: round2(fee / usdRate),
+    netProfitUsd: round2((ggr - fee - bonus) / usdRate),
     rounds: bets.length,
     avgBet: bets.length ? round2(totalBet / bets.length) : 0,
     playerWinRate: totalBet > 0 ? round2((totalWin / totalBet) * 100) : 0,
@@ -681,7 +688,7 @@ function computeDashboard(q = {}) {
   return {
     range: { from: from.toISOString(), to: to.toISOString(), days },
     totals, series, categoryShare, topGames, topGamesByGgr, providers,
-    topPlayersByLoss, topPlayersByWin, hourly, feeRate, generatedAt: nowIso(),
+    topPlayersByLoss, topPlayersByWin, hourly, feeRate, usdRate, generatedAt: nowIso(),
   };
 }
 
@@ -1314,7 +1321,7 @@ app.get('/api/admin/dashboard', requireAdmin, (req, res) => {
       ...dash,
       recentTransactions: s.transactions.slice(0, 8).map(withPlayer),
       provider: liveProbeState(),
-      settings: { feeRate: s.settings.feeRate, node: s.settings.node, walletMode: s.settings.walletMode },
+      settings: { feeRate: s.settings.feeRate, usdRate: s.settings.usdRate, node: s.settings.node, walletMode: s.settings.walletMode },
       demoMode: DEMO_MODE,
     },
   });
@@ -1807,6 +1814,7 @@ app.get('/api/admin/reports', requireAdmin, (req, res) => {
   const s = store.getState();
   const { from, to } = rangeFromQuery(req.query);
   const feeRate = Number(s.settings.feeRate) || 0;
+  const usdRate = Number(s.settings.usdRate) || 125.4564;
   const bets = s.bets.filter((b) => inRange(b.createdAt, from, to));
   const txns = s.transactions.filter((t) => inRange(t.createdAt, from, to));
   const totalBet = round2(bets.reduce((a, b) => a + b.betAmount, 0));
@@ -1842,9 +1850,10 @@ app.get('/api/admin/reports', requireAdmin, (req, res) => {
       summary: {
         rounds: bets.length, totalBet, totalWin, ggr, fee: agsoftFee, agsoftFee, netProfit,
         ngr: netProfit,
+        ggrUsd: round2(ggr / usdRate), agsoftFeeUsd: round2(agsoftFee / usdRate), netProfitUsd: round2(netProfit / usdRate),
         deposits, withdrawals, bonus, netCashFlow: round2(deposits - withdrawals - bonus),
         activePlayers: new Set(bets.map((b) => b.playerId)).size,
-        feeRate, rtp: totalBet > 0 ? round2((totalWin / totalBet) * 100) : 0,
+        feeRate, usdRate, rtp: totalBet > 0 ? round2((totalWin / totalBet) * 100) : 0,
       },
       daily: [...daily.values()].sort((a, b) => a.date.localeCompare(b.date)),
       byGame: withFee([...byGame.values()]),
@@ -1990,6 +1999,7 @@ app.get('/api/admin/settings', requireAdmin, (req, res) => {
       usernameMasked: cfg.username ? cfg.username.slice(0, 4) + '***' : '',
       credentialsPresent: cfg.credentialsPresent,
       feeRate: s.settings.feeRate,
+      usdRate: s.settings.usdRate || 125.4564,
       walletMode: s.settings.walletMode,
       currency: s.settings.currency,
       node: s.settings.node,
@@ -2018,6 +2028,11 @@ app.put('/api/admin/settings', requireSuperAdmin, (req, res) => {
   const s = store.getState();
   const body = req.body || {};
   const changes = [];
+  if (body.usdRate !== undefined) {
+    const u = Number(body.usdRate);
+    if (!Number.isFinite(u) || u <= 0 || u > 10000) return res.status(400).json({ ok: false, error: 'invalid_usd_rate' });
+    s.settings.usdRate = Math.round(u * 10000) / 10000; changes.push('usdRate=' + s.settings.usdRate);
+  }
   if (body.feeRate !== undefined) {
     const f = Number(body.feeRate);
     if (!Number.isFinite(f) || f < 0 || f > 30) return res.status(400).json({ ok: false, error: 'invalid_fee', message: 'Fee rate must be between 0 and 30%' });
