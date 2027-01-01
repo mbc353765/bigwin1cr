@@ -141,6 +141,15 @@ function isLiveCatalog(s) {
 }
 
 /** Provider cards for lobby/provider pages: live Agsoft providers once synced, static demo list otherwise. */
+const PREFERRED_PROVIDERS = ['JILI', 'PGSoft', 'FC', 'Pragmatic Play'];
+function preferredProviderRank(name) {
+  const i = PREFERRED_PROVIDERS.findIndex((x) => x.toLowerCase() === String(name || '').toLowerCase());
+  return i < 0 ? PREFERRED_PROVIDERS.length : i;
+}
+function sortPreferredProviders(names) {
+  return names.slice().sort((a, b) => preferredProviderRank(a) - preferredProviderRank(b) || String(a).localeCompare(String(b)));
+}
+
 function providerMetaForState(s) {
   if (DEMO_MODE || !isLiveCatalog(s)) return PROVIDERS;
   const names = new Map();
@@ -152,7 +161,7 @@ function providerMetaForState(s) {
       names.set(String(g.provider).toLowerCase(), { name: g.provider, code: g.providerCode || g.provider, icon: '' });
     }
   }
-  const list = [...names.values()];
+  const list = [...names.values()].sort((a, b) => preferredProviderRank(a.name) - preferredProviderRank(b.name) || String(a.name).localeCompare(String(b.name)));
   if (!list.length) return PROVIDERS;
   return list.map((p, i) => {
     const palette = PROVIDER_PALETTE[i % PROVIDER_PALETTE.length];
@@ -895,7 +904,7 @@ app.get('/api/games', requirePlayer, (req, res) => {
   else if (sort === 'rtp') games.sort((a, b) => b.rtp - a.rtp);
   else if (sort === 'new') games.sort((a, b) => (b.badge === 'NEW') - (a.badge === 'NEW') || popularFirst(a, b));
   else games.sort(popularFirst);
-  const providers = [...new Set(s.games.filter((g) => g.enabled).map((g) => g.provider))].sort();
+  const providers = sortPreferredProviders([...new Set(s.games.filter((g) => g.enabled).map((g) => g.provider))]);
   const counts = { all: s.games.filter((g) => g.enabled).length };
   for (const c of CATEGORIES) if (c.id !== 'all') counts[c.id] = s.games.filter((g) => g.enabled && g.category === c.id).length;
   const providerCounts = {};

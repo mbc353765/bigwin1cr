@@ -391,7 +391,7 @@ function buildHeroSlides(allGames, brand) {
   };
   const defs = [
     {
-      names: ['super ace'], codes: ['AG_WG_3040', 'AG_TADA_SuperAce_49'], theme: 'emerald', tag: 'ROYAL ACE • #1 HIT',
+      names: ['super ace'], codes: ['AG_JILI_SuperAceDeluxe', 'AG_JILI_SuperAceJoker', 'AG_TADA_SuperAce_49', 'AG_WG_3040'], theme: 'emerald', tag: 'ROYAL ACE • #1 HIT',
       sub: 'Golden crown, ruby gems & big-win free spins — the lobby favourite.',
       fallback: { title: 'Super Ace', provider: 'JILI', cover: '/img/home/super-ace.webp' },
     },
@@ -669,7 +669,9 @@ export async function renderHomeLobby(ctx, opts = {}) {
   if (showSections) {
     const byId = new Map(allGames.map((g) => [g.id, g]));
     const superFirst = (list) => {
-      const sa = list.find((g) => g.name === 'Super Ace');
+      const sa = list.find((g) => g.provider === 'JILI' && /^super ace/i.test(g.name || ''))
+        || list.find((g) => /^super ace/i.test(g.name || ''))
+        || list.find((g) => g.name === 'Super Ace');
       return sa ? [sa, ...list.filter((g) => g !== sa)] : list;
     };
     const popularAll = superFirst(allGames.filter((g) => g.popular));
